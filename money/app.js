@@ -1393,7 +1393,10 @@ function dateIn(text) {
   if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth(y, mo))) return '';
   return isoOf(y, mo, d);
 }
+// OCR often misreads "SGD" right after an amount ("28.05SGD" → "28.055s06D", "14.06 scp"): put it back.
+const fixCurrency = (t) => t.replace(/(\d[.,]\d{2})\s*5?\s*s[g6c0]{1,2}[dop0]\b/gi, '$1 SGD');
 function findSpendCandidates(lines) {
+  lines = lines.map((l) => ({ ...l, text: fixCurrency(l.text) }));
   const re = /(S\$|SGD|US\$|RM|\$)?\s*(\d{1,3}(?:[,\s]\d{3})+|\d+)[.,](\d{2})(?![\d%])\s*(SGD|S\$)?/g;
   const heights = lines.map((l) => l.h).filter(Boolean).sort((a, b) => a - b);
   const medianH = heights.length ? heights[Math.floor(heights.length / 2)] : 0;
@@ -1425,8 +1428,21 @@ function findSpendCandidates(lines) {
         if (d) { date = d; break; }
         if (vendor && k === i + 1 && /^[A-Za-z][A-Za-z&'. -]{1,24}$/.test(nt.trim())) vendor = `${vendor} ${nt.trim()}`.slice(0, 40);
       }
+      // Ride apps (My Trips / Activity): a date line, then the pickup, the drop-off… and the fare under them.
+      // The note is the pickup (the first place) and the date comes from above.
+      let ride = false;
+      for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
+        if (re.test(lines[j].text)) { re.lastIndex = 0; break; }
+        re.lastIndex = 0;
+        const d = dateIn(lines[j].text);
+        if (d) {
+          const places = lines.slice(j + 1, i).map((x) => x.text.replace(/^[\d\s.)•-]{1,4}(?=[A-Za-z])/, '').trim()).filter((x) => /[a-z]{3,}/i.test(x));
+          if (places.length >= 2) { vendor = places[0].slice(0, 40); date = d; ride = true; }
+          break;
+        }
+      }
       const prev = found.get(cents);
-      if (!prev || score > prev.score) found.set(cents, { cents, score, label, vendor, date, order: i });
+      if (!prev || score > prev.score) found.set(cents, { cents, score, label, vendor, date, ride, order: i });
     }
   });
   return [...found.values()].sort((a, b) => b.score - a.score || a.order - b.order);
@@ -1497,7 +1513,7 @@ async function fillTxFromScreenshot(file, opts) {
   // (BUS/MRT → Transport, then a café row goes back to the category you had).
   const catBefore = $('#txCat').value;
   let catAuto = false;
-  const merchantOf = (a) => (a && a.vendor ? (MERCHANTS.find(([re]) => re.test(a.vendor)) || null) : undefined);
+  const merchantOf = (a) => (a && a.ride ? [null, 'Ride', 'Transport'] : a && a.vendor ? (MERCHANTS.find(([re]) => re.test(a.vendor)) || null) : undefined);
   const setCat = (m) => {
     if (opts.catTouched() || opts.catType() !== 'expense') return '';
     if (m && categoriesFor('expense').includes(m[2])) {
