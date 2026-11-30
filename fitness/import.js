@@ -44,6 +44,9 @@ async function prepImage(file) {
   c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
   const g = c.getContext('2d');
   g.drawImage(img, 0, 0, c.width, c.height);
+  const color = document.createElement('canvas');
+  color.width = Math.max(1, Math.round(c.width / 4)); color.height = Math.max(1, Math.round(c.height / 4));
+  color.getContext('2d').drawImage(img, 0, 0, color.width, color.height);
   const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
   let sum = 0;
   for (let i = 0; i < a.length; i += 4) sum += 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2];
@@ -55,7 +58,7 @@ async function prepImage(file) {
     a[i] = a[i + 1] = a[i + 2] = Math.min(255, y);
   }
   g.putImageData(d, 0, 0);
-  return { canvas: c, url };
+  return { canvas: c, url, color };
 }
 
 // The text of a screenshot as lines, each with its position and words.
@@ -227,6 +230,45 @@ function detect(shot) {
 }
 
 /* ---------- Recovery: Whoop ---------- */
+// Whoop's big bold digits: a 5 is often read as a 9 (and a 9 as a 5). The readings with some of those swapped, fewest
+// swaps first, for checking against something else on the screen.
+function fiveNine(text) {
+  const pos = [...text].map((ch, i) => (ch === '5' || ch === '9' ? i : -1)).filter((i) => i >= 0);
+  const out = [];
+  for (let m = 1; m < 1 << pos.length; m++) {
+    const t = [...text];
+    pos.forEach((p, k) => { if (m & (1 << k)) t[p] = t[p] === '5' ? '9' : '5'; });
+    out.push({ text: t.join(''), swaps: pos.filter((p, k) => m & (1 << k)).length });
+  }
+  return out.sort((a, b) => a.swaps - b.swaps).map((x) => x.text);
+}
+// The colour of Whoop's recovery ring around the "RECOVERY" label: 'rec-g' (67%+), 'rec-y' (34–66%), 'rec-r' (under
+// 34%), or null when it can't be told.
+function ringBand(shot, l) {
+  const c = shot.color;
+  if (!c) return null;
+  const k = c.width / shot.W, W = shot.W;
+  const cx = (l.x0 + l.x1) / 2;
+  const x0 = Math.max(0, Math.round((cx - W * 0.42) * k)), x1 = Math.min(c.width, Math.round((cx + W * 0.42) * k));
+  const y0 = Math.max(0, Math.round((l.y0 - W * 0.5) * k)), y1 = Math.min(c.height, Math.round((l.y1 + W * 0.25) * k));
+  if (x1 <= x0 || y1 <= y0) return null;
+  const a = c.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data;
+  const n = { 'rec-g': 0, 'rec-y': 0, 'rec-r': 0 };
+  for (let i = 0; i < a.length; i += 4) {
+    const r = a[i] / 255, g = a[i + 1] / 255, b = a[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx < 0.5 || (mx - mn) / mx < 0.55) continue;
+    let h = mx === mn ? 0 : mx === r ? 60 * (((g - b) / (mx - mn)) % 6) : mx === g ? 60 * ((b - r) / (mx - mn) + 2) : 60 * ((r - g) / (mx - mn) + 4);
+    if (h < 0) h += 360;
+    if (h >= 80 && h <= 160) n['rec-g']++;
+    else if (h >= 42 && h <= 70) n['rec-y']++;
+    else if (h <= 12 || h >= 335) n['rec-r']++;
+  }
+  const best = Object.keys(n).sort((p, q) => n[q] - n[p])[0];
+  return n[best] >= 40 ? best : null;
+}
+const bandOf = (v) => (v >= 67 ? 'rec-g' : v >= 34 ? 'rec-y' : 'rec-r');
+// "5:45" → hours.
+const hm = (t) => { const m = String(t).match(/(\d{1,2})[:.](\d{2})/); return m ? +m[1] + +m[2] / 60 : null; };
 async function parseWhoop(shot, rec) {
   const L = shot.lines;
   // Recovery %: the big number just above "RECOVERY".
@@ -238,15 +280,35 @@ async function parseWhoop(shot, rec) {
     let v = above ? firstNumber(above.text) : null;
     // Over 100: the % was read as a digit ("55%" → "559", "100%" → "1009"), so it's left out.
     while (v > 100 && Number.isInteger(v)) v = Math.floor(v / 10);
-    if (v != null && v <= 100) put(rec, 'recoveryScore', v, 'Whoop', 'Whoop recovery');
+    // Checked against the ring's colour: "90" in a yellow ring is a 50.
+    let note = 'Whoop recovery';
+    const band = v != null ? ringBand(shot, L[ri]) : null;
+    if (band && bandOf(v) !== band) {
+      const fixed = fiveNine(String(v)).map(Number).find((x) => x <= 100 && bandOf(x) === band);
+      if (fixed != null) { note = `Whoop recovery (read as ${v}; the ring's colour says ${fixed})`; v = fixed; }
+    }
+    if (v != null && v <= 100) put(rec, 'recoveryScore', v, 'Whoop', note);
   }
   // Last Night's Sleep: the hours of sleep are the big time just under "HOURS OF SLEEP" (the smaller one under it is
   // the 30-day average).
   const hi = L.findIndex((l) => /HOURS\s+OF\s+SLEEP/i.test(l.text));
   if (hi >= 0) {
     const under = L.slice(hi + 1, hi + 3).find((l) => /^\W*\d{1,2}:\d{2}\W*$/.test(l.text));
-    const v = under ? firstNumber(under.text, true) : null;
-    if (fits('sleepHours', v)) put(rec, 'sleepHours', v, 'Whoop', 'Whoop hours of sleep');
+    let v = under ? firstNumber(under.text, true) : null, note = 'Whoop hours of sleep';
+    // Checked against the same page: hours of sleep are Light + Deep (SWS) + REM, and no more than the Duration
+    // (time in bed). "9:45" when those say 5:45 is a 5 read as a 9.
+    const stage = (re) => { const l = L.find((x) => re.test(x.text)); const m = l && l.text.match(/(\d{1,2}:\d{2})\W*$/); return m ? hm(m[1]) : null; };
+    const parts = [stage(/\bLIGHT\b/), stage(/\bSWS\b|\bDEEP\b/), stage(/\bREM\b/)];
+    const sum = parts.every((x) => x != null) ? parts.reduce((a, b) => a + b, 0) : null;
+    const durL = L.find((x) => /DURATION/i.test(x.text));
+    const dur = durL ? hm((durL.text.match(/DURATION\W*(\d{1,2}[:.]\d{2})/i) || [])[1]) : null;
+    const ok = (x) => x != null && (sum != null ? Math.abs(x - sum) < 2.5 / 60 : dur != null ? x <= dur + 1 / 60 : true);
+    if (v != null && !ok(v)) {
+      const t = (under.text.match(/\d{1,2}:\d{2}/) || [''])[0];
+      const fixed = fiveNine(t).map(hm).find(ok);
+      if (fixed != null) { note = `Whoop hours of sleep (read as ${t}; Light + Deep + REM / Duration say ${fmtSleep(fixed)})`; v = fixed; }
+    }
+    if (fits('sleepHours', v)) put(rec, 'sleepHours', v, 'Whoop', note);
   }
   const rows = [
     [/HEART RATE VARIABILITY|\bHRV\b/, 'hrvMs', 'Whoop HRV'],
@@ -395,9 +457,10 @@ async function importShots(files) {
     $('#ocrList') && $('#ocrList').appendChild(row);
     ocrProgress = (p) => { const bar = $('#ocrBar'); if (bar) bar.style.width = `${((i + p) / files.length) * 100}%`; };
     try {
-      const { canvas, url } = await prepImage(file);
+      const { canvas, url, color } = await prepImage(file);
       lastUrls.push(url);
       const shot = await readShot(canvas);
+      shot.color = color;
       shot.kind = detect(shot);
       shot.url = url;
       shots.push(shot);
@@ -445,7 +508,9 @@ async function review(shots) {
     const text = dayShots.map((s) => s.text).join('\n');
     // Yesterday only when a screen's date heading says so ("Yesterday"), not a sentence like Garmin's "a relaxing day
     // yesterday".
-    const date = dayShots.some((sh) => sh.lines.some((l) => /^\W*yesterday\W*$/i.test(l.text) || /^\W*<?\s*yesterday\s*>?\W*$/i.test(l.text))) ? findDate('yesterday') : today();
+    const headDate = dayShots.map((sh) => sh.lines.filter((l) => l.y0 < sh.canvas.height * 0.12 && /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(l.text))
+      .map((l) => findDate(l.text)).find(Boolean)).find(Boolean);
+    const date = headDate || (dayShots.some((sh) => sh.lines.some((l) => /^\W*yesterday\W*$/i.test(l.text) || /^\W*<?\s*yesterday\s*>?\W*$/i.test(l.text))) ? findDate('yesterday') : today());
     // Against what's already saved for the day from the other app (e.g. Whoop this morning, Garmin now): the worse.
     const saved = state.recoveryDays.find((r) => r.date === date);
     if (saved && saved.sources) for (const key of Object.keys(rec.values)) {
@@ -463,7 +528,7 @@ async function review(shots) {
       steps.push(() => recoverySheet(null, Object.assign(rec, { date,
         banner: `<div class="import-banner"><div>📷 <strong>Read from ${dayShots.length} screenshot${dayShots.length > 1 ? 's' : ''}</strong> (${esc([...new Set(dayShots.map((s) => KIND_NAMES[s.kind]))].join(' + '))}). The numbers read are marked 📷 — check them against your screenshots. Nothing is saved until you tap Save.</div>
           ${had ? '<div>• You already have recovery for this day: the numbers read replace those numbers, the rest stay.</div>' : ''}
-          <div>• Recovery screens show today's numbers — change the date if these are from another day.</div>
+          <div>• ${headDate ? `Dated ${esc(niceDate(date))}, from the date on the screen.` : 'No date on these screens, so they\'re dated today — change it if they\'re from another day.'}</div>
           ${thumbs(dayShots)}</div>`,
         onDone: () => { show('recovery'); next(); } })));
     }
