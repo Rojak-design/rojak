@@ -7,6 +7,7 @@
    What is read:
      Garmin Connect  All Activities list               each activity's name, date and time → the calendar
                      Today's Activity card             each activity's name (today) → the calendar
+     Whoop           Today's Activities (home screen)  each activity's name and start time → the calendar
                      Personal Records (Running)        fastest 5K, 10K, half marathon, marathon with dates
                      At a Glance and other day pages   resting heart rate, HRV, Body Battery, sleep score
      Whoop           recovery and sleep pages          recovery %, HRV, resting heart rate, sleep performance,
@@ -205,6 +206,46 @@ function parseRecords(shot) {
 /* ---------- Garmin Connect: Today's Activity card ---------- */
 // "Today's Activity" (or "Yesterday's"): each activity's name, with its distance / time on the line under it. No time
 // of day is shown.
+// The day a screen is for: a date in its heading ("SAT, NOV 28"), "Yesterday", or today.
+function shotDate(shot) {
+  const top = shot.lines.filter((l) => l.y0 < shot.canvas.height * 0.12);
+  const dated = top.filter((l) => /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(l.text)).map((l) => findDate(l.text)).find(Boolean);
+  if (dated) return dated;
+  return top.some((l) => /\byesterday\b/i.test(l.text)) ? findDate('yesterday') : today();
+}
+
+/* ---------- Whoop: Today's Activities (home screen) ---------- */
+// Each row: an icon and strain on the left, the activity's name in the middle ("RUNNING"), its start and end times on
+// the right (7:41 over 8:40). The reader splits rows unevenly, so they're put together by position. Sleep and naps
+// aren't workouts and are left out.
+function parseWhoopActivities(shot) {
+  const L = shot.lines, W = shot.W;
+  const top = L.findIndex((l) => /ACTIVITIES/.test(l.text) && !/ADD|START/.test(l.text));
+  if (top < 0) return [];
+  const endI = L.findIndex((l, i) => i > top && /\b(ADD|START)\s+ACTIVITY\b/i.test(l.text));
+  const yA = L[top].y1, yB = endI > 0 ? L[endI].y0 : Infinity;
+  const words = L.flatMap((l) => l.words).filter((w) => w.y0 >= yA && w.y1 <= yB);
+  const times = words.filter((w) => w.x0 > W * 0.68 && /^\d{1,2}:\d{2}$/.test(w.text));
+  const names = words.filter((w) => w.x0 >= W * 0.3 && w.x0 < W * 0.72 && /^[A-Z][A-Za-z'&-]{2,}$/.test(w.text)).sort((p, q) => p.y0 - q.y0 || p.x0 - q.x0);
+  const cy = (w) => (w.y0 + w.y1) / 2;
+  const rows = [];
+  for (const w of names) {
+    const r = rows.find((x) => Math.abs(cy(x[0]) - cy(w)) < (w.y1 - w.y0) * 0.8);
+    if (r) r.push(w); else rows.push([w]);
+  }
+  const date = shotDate(shot), out = [];
+  for (const r of rows) {
+    const name = r.sort((p, q) => p.x0 - q.x0).map((w) => w.text).join(' ');
+    if (/^(sleep|nap)$/i.test(name)) continue;
+    const h = r[0].y1 - r[0].y0, c = cy(r[0]);
+    // Its start: the upper of the times beside it.
+    const start = times.filter((t) => Math.abs(cy(t) - c) < h * 2.2).sort((p, q) => p.y0 - q.y0)[0];
+    const m = start && start.text.match(/^(\d{1,2}):(\d{2})$/);
+    out.push({ date, time: m ? `${pad(+m[1])}:${m[2]}` : null, name: name.charAt(0) + name.slice(1).toLowerCase(), source: 'Whoop' });
+  }
+  return out;
+}
+
 function parseTodayCard(shot) {
   const L = shot.lines.map((l) => cleanLine(l.text));
   const h = L.findIndex((x) => /\b(today|yesterday).?s\s+activit/i.test(x));
@@ -220,6 +261,8 @@ function parseTodayCard(shot) {
 /* ---------- What kind of screenshot is it? ---------- */
 function detect(shot) {
   const t = shot.text;
+  // Whoop's home screen: its activities go on the calendar.
+  if (/ACTIVITIES/.test(t) && /\b(ADD|START)\s+ACTIVITY\b|\bRECOVERY\b.*\bSTRAIN\b/.test(t)) { shot.acts = parseWhoopActivities(shot); if (shot.acts.length) return 'whoopList'; }
   if (/WH\W?OO\W?P|HEART RATE VARIABILITY|SLEEP PERFORMANCE|HOURS\s+OF\s+SLEEP|LAST NIGHT.?S SLEEP|DAY STRAIN|^\W*STRAIN\W*$/im.test(t)) return 'whoop';
   if (/personal\s*records/i.test(t) || /\bhalf\s*marathon\b/i.test(t)) { shot.prs = parseRecords(shot); if (shot.prs.length) return 'garminRecords'; }
   shot.acts = parseActivityList(shot);
@@ -441,7 +484,7 @@ document.body.appendChild(fileInput);
 $$('[data-import]').forEach((b) => b.addEventListener('click', () => { fileInput.value = ''; fileInput.click(); }));
 fileInput.addEventListener('change', () => { if (fileInput.files.length) importShots([...fileInput.files]); });
 
-const KIND_NAMES = { garminList: 'Garmin activities', garminRecords: 'Garmin personal records', garminDay: 'Garmin day', whoop: 'Whoop' };
+const KIND_NAMES = { whoopList: 'Whoop activities', garminList: 'Garmin activities', garminRecords: 'Garmin personal records', garminDay: 'Garmin day', whoop: 'Whoop' };
 
 async function importShots(files) {
   for (const u of lastUrls) URL.revokeObjectURL(u);
@@ -477,7 +520,7 @@ async function importShots(files) {
 
 // Puts together what the screenshots show and opens the forms to check it: activities first, then recovery.
 async function review(shots) {
-  const listShots = shots.filter((s) => s.kind === 'garminList');
+  const listShots = shots.filter((s) => (s.kind === 'garminList' || s.kind === 'whoopList'));
   const dayShots = shots.filter((s) => s.kind === 'whoop' || s.kind === 'garminDay');
   const steps = [];
 
@@ -510,6 +553,7 @@ async function review(shots) {
     // yesterday".
     const headDate = dayShots.map((sh) => sh.lines.filter((l) => l.y0 < sh.canvas.height * 0.12 && /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(l.text))
       .map((l) => findDate(l.text)).find(Boolean)).find(Boolean);
+    // (shotDate does the same for one screen.)
     const date = headDate || (dayShots.some((sh) => sh.lines.some((l) => /^\W*yesterday\W*$/i.test(l.text) || /^\W*<?\s*yesterday\s*>?\W*$/i.test(l.text))) ? findDate('yesterday') : today());
     // Against what's already saved for the day from the other app (e.g. Whoop this morning, Garmin now): the worse.
     const saved = state.recoveryDays.find((r) => r.date === date);
@@ -575,7 +619,8 @@ function activitiesSheet(rows, shots, next) {
   reopen = () => activitiesSheet(rows, shots, next);
   // Already on the calendar: the same day and time; without a time (e.g. from Today's Activity), the same day and name
   // or category.
-  const dup = (r) => state.activities.find((a) => a.date === r.date && (a.time && r.time ? a.time === r.time
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  const dup = (r) => state.activities.find((a) => a.date === r.date && (a.time && r.time ? Math.abs(mins(a.time) - mins(r.time)) <= 20 && (a.catId === guessCat(r.name) || sameName(a.name, r.name))
     : sameName(a.name, r.name) || a.catId === guessCat(r.name)));
   openSheet('Check imported activities', `<form class="form" id="iForm" novalidate>
       <div class="import-banner"><div>📷 <strong>Read ${rows.length} activit${rows.length > 1 ? 'ies' : 'y'}</strong> from ${shots.length} screenshot${shots.length > 1 ? 's' : ''}. Check each category — it's what shows on the calendar. Change the category for a name and that name gets it next time too. Nothing is saved until you tap Save.</div>
@@ -597,7 +642,7 @@ function activitiesSheet(rows, shots, next) {
       const r = rows[+el.dataset.i], catId = $('.icat', el).value, d = dup(r);
       if (catId !== guessCat(r.name)) state.nameCats[r.name.toLowerCase()] = catId;
       if (d) { d.catId = catId; d.name = r.name; d.time = r.time; changed++; }
-      else { state.activities.push({ id: uid(), date: r.date, time: r.time, name: r.name, catId, source: 'Garmin' }); added++; }
+      else { state.activities.push({ id: uid(), date: r.date, time: r.time, name: r.name, catId, source: r.source || 'Garmin' }); added++; }
       if (!latest || r.date > latest) latest = r.date;
     }
     await save();

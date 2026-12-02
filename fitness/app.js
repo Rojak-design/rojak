@@ -316,7 +316,7 @@ function renderCalendar() {
     </div>
     <div class="card"><h2>This week</h2><div class="counts">${countChips(weekActs)}</div></div>
     <div class="card"><h2>${esc(first.toLocaleDateString(undefined, { month: 'long' }))}</h2><div class="counts">${countChips(monthActs)}</div></div>
-    ${state.activities.length ? '' : '<div class="empty">Nothing on the calendar yet.<br>Tap <strong>📷 Import from Garmin</strong> and pick a screenshot of Garmin Connect\'s <strong>All Activities</strong> list, or tap a day.</div>'}`;
+    ${state.activities.length ? '' : '<div class="empty">Nothing on the calendar yet.<br>Tap <strong>📷 Import from Garmin / Whoop</strong> and pick a screenshot of Garmin Connect\'s <strong>All Activities</strong> list or Whoop\'s <strong>Today\'s Activities</strong>, or tap a day.</div>'}`;
   $$('[data-cal]').forEach((b) => b.addEventListener('click', () => {
     const k = +b.dataset.cal;
     if (!k) calMonth = today().slice(0, 7);
