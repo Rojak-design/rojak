@@ -273,17 +273,17 @@ function detect(shot) {
 }
 
 /* ---------- Recovery: Whoop ---------- */
-// Whoop's big bold digits: a 5 is often read as a 9 (and a 9 as a 5). The readings with some of those swapped, fewest
-// swaps first, for checking against something else on the screen.
+// Whoop's big bold digits are sometimes read as another digit (5 as 9, 9 as 2 or 5, 6 as 5, 1 as 7…). The readings
+// with some digits swapped for their look-alikes, fewest swaps first, for checking against something else on the screen.
+const LOOKS = { 0: '8', 1: '7', 2: '9', 3: '8', 5: '96', 6: '5', 7: '1', 8: '36', 9: '52' };
 function fiveNine(text) {
-  const pos = [...text].map((ch, i) => (ch === '5' || ch === '9' ? i : -1)).filter((i) => i >= 0);
-  const out = [];
-  for (let m = 1; m < 1 << pos.length; m++) {
-    const t = [...text];
-    pos.forEach((p, k) => { if (m & (1 << k)) t[p] = t[p] === '5' ? '9' : '5'; });
-    out.push({ text: t.join(''), swaps: pos.filter((p, k) => m & (1 << k)).length });
-  }
-  return out.sort((a, b) => a.swaps - b.swaps).map((x) => x.text);
+  let out = [{ text, swaps: 0 }];
+  [...text].forEach((ch, i) => {
+    const alts = LOOKS[ch];
+    if (!alts) return;
+    out = out.concat(out.flatMap((x) => [...alts].map((a) => ({ text: x.text.slice(0, i) + a + x.text.slice(i + 1), swaps: x.swaps + 1 }))));
+  });
+  return out.filter((x) => x.swaps).sort((a, b) => a.swaps - b.swaps).map((x) => x.text);
 }
 // The colour of Whoop's recovery ring around the "RECOVERY" label: 'rec-g' (67%+), 'rec-y' (34–66%), 'rec-r' (under
 // 34%), or null when it can't be told.
