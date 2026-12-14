@@ -7,6 +7,8 @@
    What is read:
      Garmin Connect  All Activities list               each activity's name, date and time → the calendar
                      Today's Activity card             each activity's name (today) → the calendar
+     Hyrox           race result                       finish, running, functional, Roxzone, avg pace / run, percentile,
+                                                       rankings, location, division, age group → Records
      Whoop           Today's Activities (home screen)  each activity's name and start time → the calendar
                      Personal Records (Running)        fastest 5K, 10K, half marathon, marathon with dates
                      At a Glance and other day pages   resting heart rate, HRV, Body Battery, sleep score
@@ -259,11 +261,74 @@ function parseTodayCard(shot) {
 }
 
 /* ---------- What kind of screenshot is it? ---------- */
+/* ---------- Hyrox race result ---------- */
+// Any text in one part of the screenshot, read again enlarged (e.g. "#OV 18 · #AG 10" on a coloured badge).
+async function readTextAt(shot, x0, y0, x1, y1) {
+  const c = shot.canvas;
+  x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(c.width, Math.round(x1)); y1 = Math.min(c.height, Math.round(y1));
+  if (x1 - x0 < 8 || y1 - y0 < 8) return '';
+  const W = await getOcr(), K = 2, PAD = 30, crop = document.createElement('canvas');
+  crop.width = (x1 - x0) * K + PAD * 2; crop.height = (y1 - y0) * K + PAD * 2;
+  const g = crop.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, crop.width, crop.height);
+  g.drawImage(c, x0, y0, x1 - x0, y1 - y0, PAD, PAD, (x1 - x0) * K, (y1 - y0) * K);
+  await W.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
+  return (await W.recognize(crop)).data.text;
+}
+// Finish time; Running, Functional, Roxzone; Avg pace, Avg run, Percentile (each value under its label); "#OV 18 · #AG 10";
+// and "Kuala Lumpur · Doubles Women · 30-34" under the title. No date is shown.
+async function parseHyroxResult(shot) {
+  const L = shot.lines, v = {};
+  const fi = L.findIndex((l) => /finish\s*time/i.test(l.text));
+  if (fi >= 0) { const l = L.slice(fi + 1, fi + 3).find((x) => /\d{1,2}:\d{2}/.test(x.text)); if (l) v.finishSec = Math.round(clockSec(l.text.match(/\d{1,2}:\d{2}(?::\d{2})?/)[0])); }
+  // A row of labels with their values in the line below, each under its label.
+  const LABELS = [['runningSec', /^RUNNING$/], ['functionalSec', /^FUNCTIONAL$/], ['roxzoneSec', /^ROXZONE$/], ['avgPaceSec', /^PACE$/], ['avgRunSec', /^RUN$/], ['percentile', /^PERCENTILE$/]];
+  L.forEach((l, i) => {
+    const heads = l.words.map((w) => ({ w, k: (LABELS.find(([, re]) => re.test(w.text.toUpperCase())) || [])[0] })).filter((x) => x.k);
+    if (!heads.length || !L[i + 1]) return;
+    // A label's middle: "AVG PACE" counts from "AVG".
+    const mid = (x) => { const j = l.words.indexOf(x.w), prev = l.words[j - 1]; const left = prev && /^AVG$/i.test(prev.text) ? prev.x0 : x.w.x0; return (left + x.w.x1) / 2; };
+    const got = {};
+    for (const w of L[i + 1].words) {
+      const c = (w.x0 + w.x1) / 2, h = heads.reduce((a, b) => (Math.abs(mid(b) - c) < Math.abs(mid(a) - c) ? b : a));
+      (got[h.k] || (got[h.k] = [])).push(w.text);
+    }
+    for (const [k, parts] of Object.entries(got)) {
+      const t = parts.join(' ');
+      if (k === 'percentile') { const m = t.match(/(\d+(?:[.,]\d+)?)\s*%/); if (m) v.percentile = toNum(m[1]); }
+      else { const m = t.match(/\d{1,2}:\d{2}(?::\d{2})?/); if (m) v[k] = Math.round(clockSec(m[0])); }
+    }
+  });
+  // Rankings: in the text, or on the badge under the finish time.
+  let rk = shot.text;
+  if (!/\bOV\b/.test(rk) && fi >= 0) {
+    const fl = L.slice(fi + 1, fi + 3).find((x) => /\d{1,2}:\d{2}/.test(x.text)) || L[fi];
+    const next = L.find((x) => x.y0 > fl.y1 + 4);
+    rk = await readTextAt(shot, shot.W * 0.15, fl.y1, shot.W * 0.85, next ? next.y0 : fl.y1 + (fl.y1 - fl.y0) * 1.5);
+  }
+  const ov = rk.match(/#?\s*OV\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})/), ag = rk.match(/#?\s*AG\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})/);
+  if (ov) v.rankOverall = +ov[1];
+  if (ag) v.rankAge = +ag[1];
+  // "Kuala Lumpur · Doubles Women · 30-34"
+  const sub = L.find((l) => /\b(open|pro|doubles|relay)\b/i.test(l.text) && /\b(men|women|mixed)\b/i.test(l.text));
+  if (sub) {
+    const parts = sub.text.split(/\s+[-·•]\s+/).map((x) => x.trim()).filter(Boolean);
+    const cat = parts.find((x) => /\b(open|pro|doubles|relay)\b/i.test(x));
+    if (cat) { v.category = cat; v.division = (cat.match(/\b(open|pro|doubles|relay)\b/i)[1] || 'open').toLowerCase(); }
+    const age = parts.find((x) => /^\d{2}\s*[-–]\s*\d{2}$|^\d{2}\+$/.test(x));
+    if (age) v.ageGroup = age.replace(/\s+/g, '');
+    const loc = parts[0] && parts[0] !== cat ? parts[0].replace(/^(?:[^A-Za-z]*\S{0,2}[^A-Za-z\s]\S*\s+|[^A-Za-z]+)/, '').replace(/^[A-Z]{1,2}\s+(?=[A-Z][a-z])/, '').trim() : '';
+    if (loc && /[A-Za-z]{3,}/.test(loc)) v.location = loc;
+  }
+  return v;
+}
+
 function detect(shot) {
   const t = shot.text;
   // Whoop's home screen: its activities go on the calendar.
   if (/ACTIVITIES/.test(t) && /\b(ADD|START)\s+ACTIVITY\b|\bRECOVERY\b.*\bSTRAIN\b/.test(t)) { shot.acts = parseWhoopActivities(shot); if (shot.acts.length) return 'whoopList'; }
   if (/WH\W?OO\W?P|HEART RATE VARIABILITY|SLEEP PERFORMANCE|HOURS\s+OF\s+SLEEP|LAST NIGHT.?S SLEEP|DAY STRAIN|^\W*STRAIN\W*$/im.test(t)) return 'whoop';
+  if (/finish\s*time/i.test(t) && /roxzone/i.test(t)) return 'hyroxResult';
   if (/personal\s*records/i.test(t) || /\bhalf\s*marathon\b/i.test(t)) { shot.prs = parseRecords(shot); if (shot.prs.length) return 'garminRecords'; }
   shot.acts = parseActivityList(shot);
   if (!shot.acts.length) shot.acts = parseTodayCard(shot);
@@ -484,7 +549,7 @@ document.body.appendChild(fileInput);
 $$('[data-import]').forEach((b) => b.addEventListener('click', () => { fileInput.value = ''; fileInput.click(); }));
 fileInput.addEventListener('change', () => { if (fileInput.files.length) importShots([...fileInput.files]); });
 
-const KIND_NAMES = { whoopList: 'Whoop activities', garminList: 'Garmin activities', garminRecords: 'Garmin personal records', garminDay: 'Garmin day', whoop: 'Whoop' };
+const KIND_NAMES = { hyroxResult: 'Hyrox race result', whoopList: 'Whoop activities', garminList: 'Garmin activities', garminRecords: 'Garmin personal records', garminDay: 'Garmin day', whoop: 'Whoop' };
 
 async function importShots(files) {
   for (const u of lastUrls) URL.revokeObjectURL(u);
@@ -535,6 +600,13 @@ async function review(shots) {
     steps.push(() => activitiesSheet(rows, listShots, next));
   }
 
+  for (const s of shots.filter((x) => x.kind === 'hyroxResult')) {
+    const values = await parseHyroxResult(s);
+    if (values.finishSec == null) continue;
+    steps.push(() => hyroxForm(null, { values,
+      banner: `<div class="import-banner"><div>📷 <strong>Read your Hyrox race result.</strong> The numbers read are marked — check them against the screenshot. The race date isn't on this screen: set it. Nothing is saved until you tap Save.</div>${thumbs([s])}</div>`,
+      onDone: () => next() }));
+  }
   const prShots = shots.filter((s) => s.kind === 'garminRecords');
   if (prShots.length) {
     const prs = [];
@@ -581,7 +653,7 @@ async function review(shots) {
   if (!steps.length) {
     openSheet('Nothing found', `<div class="form">
       <p style="margin:0">Nothing could be read from ${shots.length > 1 ? 'these screenshots' : 'this screenshot'}.</p>
-      <p class="muted small" style="margin:0">Screens that work: Garmin Connect <strong>All Activities</strong> (for the calendar), <strong>Personal Records</strong> (running), Garmin <strong>At a Glance</strong>, and Whoop <strong>recovery</strong> and <strong>Last Night's Sleep</strong>.</p>
+      <p class="muted small" style="margin:0">Screens that work: Garmin Connect <strong>All Activities</strong> (for the calendar), <strong>Personal Records</strong> (running), a <strong>Hyrox race result</strong>, Garmin <strong>At a Glance</strong>, and Whoop <strong>recovery</strong> and <strong>Last Night's Sleep</strong>.</p>
       ${shots.length ? thumbs(shots) : ''}
       <button type="button" class="btn secondary" data-close>Close</button></div>`);
     return;
