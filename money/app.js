@@ -1405,7 +1405,7 @@ const MERCHANTS = [
 // Amounts on a receipt or payment screen, best guess first: [{cents, label}].
 // Prefers amounts labelled total / paid / fare, with a currency, in large text; skips promos (cashback, up to, vouchers…).
 // Words next to an amount that describe it rather than name a shop.
-const GENERIC_LABEL = /total|amount|paid|\bpay|\bfare\b|\bprice\b|charged|balance|\bdue\b|\bgst\b|\btax\b|cashback|discount|you\b|sgd|^s\$|\bwith\b|\bvisa\b|mastercard|\bamex\b|debit|credit|\bcard\b/i;
+const GENERIC_LABEL = /total|amount|paid|\bpay|\bfare\b|\bprice\b|charged|balance|\bdue\b|\bgst\b|\btax\b|cashback|discount|you\b|sgd|^s\$|\bwith\b|\bsaved?\b|\bvisa\b|mastercard|\bamex\b|debit|credit|\bcard\b/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 // A date in OCR text (22/11/2026, 22-11-26, 22 Nov 2026) as YYYY-MM-DD; day first, as in Singapore.
 function dateIn(text) {
@@ -1436,7 +1436,7 @@ function findSpendCandidates(lines) {
       let score = (m[1] || m[4]) ? 3 : 0;
       if (/\b(grand\s*)?total\b|\bamount\b|you\s*paid|\bpaid\b|\bpayment\b|charged|\bfare\b|to\s*pay|\bprice\b/.test(ctx)) score += 4;
       if (/sub-?\s*total/.test(same)) score -= 5;
-      if (/cashback|up\s*to|discount|voucher|promo|\bsave\b|points|rebate|reward|balance|limit|min(imum)?\b|\bgst\b|\btax\b|change|\btip\b/.test(same)) score -= 6;
+      if (/cashback|up\s*to|discount|voucher|promo|\bsaved?\b|points|rebate|reward|balance|limit|min(imum)?\b|\bgst\b|\btax\b|change|\btip\b/.test(same)) score -= 6;
       if (medianH && l.h >= medianH * 1.3) score += 2;
       const label = l.text.replace(m[0], '').replace(/[^\w\s&()'.-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
       // In a list of transactions (card, wallet or bank app), the name on the amount's row is the vendor, it can
@@ -1484,7 +1484,7 @@ function noteCandidates(text, lines) {
   for (const [re, note, cat] of MERCHANTS) if (re.test(text)) { merchant = { note, cat }; out.push(note); break; }
   const paidTo = text.match(/(?:paid|pay|sent|transfer(?:red)?)\s+(?:S?\$?[\d,.]+\s+)?to\s+([A-Za-z][A-Za-z0-9&'., -]{2,38})/i);
   if (paidTo) out.push(paidTo[1].trim());
-  const skip = /recent|transactions?\b|history|activity|card\s*number|transport\s*card|default|visa|mastercard|statement|successful|you\s*paid|transfer|\bref\b|reference|cashback|shopback|google\s*pay|apple\s*pay|paylah|call|chat|share|known\s*for|service|driving|vehicle|on\s*your\s*way|missing\s*out|account|payment\s*method|receipt|thank|download|rate|tip/i;
+  const skip = /payment\s*completed|completed|\bsaved?\b|view\s*items|\bitems?\b|recent|transactions?\b|history|activity|card\s*number|transport\s*card|default|visa|mastercard|statement|successful|you\s*paid|transfer|\bref\b|reference|cashback|shopback|google\s*pay|apple\s*pay|paylah|call|chat|share|known\s*for|service|driving|vehicle|on\s*your\s*way|missing\s*out|account|payment\s*method|receipt|thank|download|rate|tip/i;
   for (const l of lines) {
     const s = l.text.replace(/[^\w\s&()'.,/-]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^to\s+/i, '');
     if (s.length < 4 || s.length > 40 || /\d[.,]\d{2}/.test(s) || skip.test(s)) continue;
@@ -1495,6 +1495,19 @@ function noteCandidates(text, lines) {
   return { notes: out, merchant };
 }
 
+// What was bought, from an order or receipt's numbered item lines ("1. Traditional Prawn Noodle [S]",
+// "2x Kopi C"): the names without sizes or options in brackets. Used as the note when there are any.
+function itemNames(lines) {
+  const out = [];
+  for (const l of lines) {
+    const m = l.text.match(/^\s*(?:\d{1,2}\s*[.)]|\d{1,2}\s*[x×])\s*([A-Za-z][^$]{2,60}?)\s*(?:S?\$\s*\d+[.,]\d{2}.*)?$/);
+    if (!m) continue;
+    const name = m[1].replace(/\s*[\[(][^\])]*[\])]?/g, '').replace(/[^\w\s&'.,\/-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (name.length >= 3 && /[a-z]{3,}/i.test(name) && !GENERIC_LABEL.test(name) && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+const itemsNote = (items) => (items.length > 2 ? `${items.slice(0, 2).join(', ')} +${items.length - 2} more` : items.join(', ')).slice(0, 80);
 // OCR result → [{text, h (line height)}].
 const ocrLines = (data) => (data.lines && data.lines.length ? data.lines.map((l) => ({ text: l.text.trim(), h: l.bbox ? l.bbox.y1 - l.bbox.y0 : 0 }))
   : data.text.split(/\n+/).map((t) => ({ text: t.trim(), h: 0 }))).filter((l) => l.text);
@@ -1558,7 +1571,10 @@ async function fillTxFromScreenshot(file, opts) {
   const firstCat = setCat(listMode ? merchantOf(amounts[0]) : merchant ? [null, merchant.note, merchant.cat] : null);
   if (firstCat) catMsg = ` Category set to <strong>${esc(firstCat)}</strong>.`;
   const first = amounts[0] || {};
-  const note0 = (amounts.filter((a) => a.vendor).length < 2 && merchant ? merchant.note : first.vendor) || notes[0];
+  // Not a list of transactions: what was bought (item lines) makes the best note, then a known merchant.
+  const items = amounts.filter((a) => a.vendor).length < 2 && !first.ride ? itemNames(lines) : [];
+  if (items.length) notes.unshift(itemsNote(items));
+  const note0 = items.length ? notes[0] : (amounts.filter((a) => a.vendor).length < 2 && merchant ? merchant.note : first.vendor) || notes[0];
   show(`<div>✅ Filled in${amounts.length ? ` <strong>${money(first.cents)}</strong>` : ''}${note0 ? ` and the note “${esc(note0)}”` : ''}${first.date && first.date <= today() ? `, dated ${esc(niceDate(first.date))}` : ''}.${catMsg} Check it matches — you can change anything.${amounts.length > 1 ? ' Tapping another amount below also picks its name and date.' : ''}</div>
     ${amounts.length > 1 ? `<div class="muted small" style="margin-top:6px">Other amounts in the screenshot:</div>
       <div class="chips">${amounts.slice(0, 5).map((c) => `<button type="button" class="chip" data-amt="${c.cents}">${money(c.cents)}${c.vendor || c.label ? `<span>${esc(c.vendor || c.label)}${c.date ? ` · ${esc(shortDate(c.date))}` : ''}</span>` : ''}</button>`).join('')}</div>` : ''}
