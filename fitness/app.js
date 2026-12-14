@@ -11,7 +11,8 @@
      runRecords:        { id, date, distance: '5k' | '10k' | 'half' | 'full', timeSec, source }   run times
      hyroxRaces:        { id, date, location, division: 'open' | 'pro' | 'doubles' | 'mixed' (mixed doubles) | 'relay', category, ageGroup,
                           finishSec, runningSec, functionalSec, roxzoneSec, avgPaceSec, avgRunSec, percentile (top %),
-                          rankOverall, rankAge, source }   Hyrox race results; bests are per division
+                          rankOverall, rankAge, partners: [names], source }   Hyrox race results; bests are per division
+                          (settings.hyroxMe: your own name as race results show it, to leave out of partners)
      links:             { id, date (added), name, url }   your own links, e.g. a workout spreadsheet in Google Drive
      bodyMeasurements:  { id, date, weightKg, heightCm, bodyFatPct }          one per day
      recoveryDays:      { id, date, recoveryScore, hrvMs, restingHr, sleepHours, sleepScore, bodyBattery, source,
@@ -638,6 +639,7 @@ const hxBest = (division) => hxRaces(division).reduce((b, r) => (!b || r.finishS
 const hxDivision = () => state.settings.hyroxDivision || (hxRaces()[0] || {}).division || 'open';
 const hxSplits = (r) => [r.runningSec != null ? `Running ${fmtTime(r.runningSec)}` : '', r.functionalSec != null ? `Functional ${fmtTime(r.functionalSec)}` : '',
   r.roxzoneSec != null ? `Roxzone ${fmtTime(r.roxzoneSec)}` : ''].filter(Boolean).join(' · ');
+const hxWith = (r) => (r.partners && r.partners.length ? `with ${r.partners.join(' & ')}` : '');
 const hxPlace = (r) => [r.percentile != null ? `Top ${fmt(r.percentile, 1)}%` : '', r.rankOverall != null ? `#${r.rankOverall} overall` : '', r.rankAge != null ? `#${r.rankAge} age group` : ''].filter(Boolean).join(' · ');
 function hyroxCard() {
   const div = hxDivision(), list = hxRaces(div), b = hxBest(div), last = list[0];
@@ -649,7 +651,7 @@ function hyroxCard() {
     ${pts.length > 1 ? `<div class="label-t" style="margin-top:10px">Finish time (faster at the top)</div>${lineChart([{ name: 'Finish', cls: 's1', points: pts }], { title: `Hyrox ${HX_DIV[div]} finish times`, invert: true, fmt: (v) => fmtTime(v) })}` : ''}
     ${list.length ? `<div class="list">${list.map((r) => `<button type="button" class="item" data-hxr="${r.id}">
       <div class="left"><div class="title">${esc([r.location || 'Hyrox', r.category || HX_DIV[r.division]].filter(Boolean).join(' · '))}${r === b ? ' 🏆' : ''}</div>
-        <div class="sub">${esc([niceDate(r.date), hxSplits(r), hxPlace(r)].filter(Boolean).join(' · '))}</div></div>
+        <div class="sub">${esc([niceDate(r.date), hxWith(r), hxSplits(r), hxPlace(r)].filter(Boolean).join(' · '))}</div></div>
       <div class="amt">${esc(fmtTime(r.finishSec))}</div></button>`).join('')}</div>`
       : `<div class="empty">No ${esc(HX_DIV[div])} races yet.<br>Add one, or import a screenshot of your race result (📷 at the top of Records).</div>`}</div>`;
 }
@@ -664,6 +666,12 @@ function hyroxForm(id, imp) {
     : imp && imp.values.date ? state.hyroxRaces.find((r) => r.date === imp.values.date && r.finishSec === imp.values.finishSec) : null;
   const v = Object.assign({ division: hxDivision(), date: today() }, ex || {}, imp ? imp.values : {});
   const tv = (k) => (v[k] != null ? fmtTime(v[k]) : ''), nv = (k) => (v[k] != null ? v[k] : '');
+  // From a screenshot: everyone on it but you. An Open race has only you on it, so it tells the app your name.
+  const athletes = (imp && imp.values.athletes) || [];
+  if (athletes.length === 1 && (imp.values.division || '') === 'open' && !state.settings.hyroxMe) state.settings.hyroxMe = athletes[0];
+  const me = state.settings.hyroxMe;
+  if (imp && athletes.length) v.partners = athletes.filter((n) => !me || !sameName(n, me));
+  const askMe = imp && !me && athletes.length > 1;
   openSheet(imp ? 'Check imported race' : ex ? 'Edit Hyrox race' : 'Add a Hyrox race', `<form class="form" id="hxForm" novalidate>
       ${imp ? imp.banner : ''}
       ${imp && ex ? '<div class="hint">This race is already saved — saving updates it.</div>' : ''}
@@ -673,6 +681,10 @@ function hyroxForm(id, imp) {
         <label>Location <input id="hxLoc" value="${esc(v.location || '')}" placeholder="e.g. Kuala Lumpur" autocomplete="off"></label>
         <label>Category <span class="hint">optional</span><input id="hxCat" value="${esc(v.category || '')}" placeholder="e.g. Doubles Women" autocomplete="off"></label>
         <label>Age group <span class="hint">optional</span><input id="hxAge" value="${esc(v.ageGroup || '')}" placeholder="e.g. 30-34" autocomplete="off"></label>
+        <label class="span2${imp && athletes.length ? ' imported' : ''}">Raced with <span class="hint">names, separated by commas</span>
+          <input id="hxWith" value="${esc((v.partners || []).join(', '))}" placeholder="e.g. Shana Lim" autocomplete="off"></label>
+        ${askMe ? `<div class="span2 me-pick"><span class="hint">Which one is you? Tap your name once — it's remembered and left out from then on.</span>
+          <div class="chips">${athletes.map((n) => `<button type="button" class="chip-btn" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}
         ${HX_TIMES.map((f) => `<label${imp && imp.values[f.key] != null ? ' class="imported"' : ''}>${f.label} <input id="hx_${f.key}" inputmode="decimal" placeholder="${f.ph}" value="${esc(tv(f.key))}" autocomplete="off"></label>`).join('')}
         ${HX_NUMS.map((f) => `<label${imp && imp.values[f.key] != null ? ' class="imported"' : ''}>${f.label} <input id="hx_${f.key}" inputmode="decimal" placeholder="${f.ph}" value="${esc(nv(f.key))}" autocomplete="off"></label>`).join('')}
       </div>
@@ -680,10 +692,17 @@ function hyroxForm(id, imp) {
       <button class="btn" type="submit">Save</button>
       ${ex ? '<button type="button" class="btn danger" id="hxDel">Delete</button>' : ''}
     </form>`);
+  $$('[data-me]').forEach((b) => b.addEventListener('click', () => {
+    state.settings.hyroxMe = b.dataset.me;
+    $('#hxWith').value = athletes.filter((n) => !sameName(n, b.dataset.me)).join(', ');
+    $('.me-pick').remove();
+    toast(`Got it — ${b.dataset.me} is you`);
+  }));
   $('#hxForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const entry = { date: $('#hxDate').value, division: $('#hxDiv').value, location: $('#hxLoc').value.trim() || null,
-      category: $('#hxCat').value.trim() || null, ageGroup: $('#hxAge').value.trim() || null };
+      category: $('#hxCat').value.trim() || null, ageGroup: $('#hxAge').value.trim() || null,
+      partners: [...new Set($('#hxWith').value.split(',').map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean))] };
     if (!entry.date) return toast('Pick a date');
     for (const f of HX_TIMES) {
       const raw = $('#hx_' + f.key).value.trim();
@@ -742,6 +761,15 @@ function insights() {
       out.push(`🏃‍♀️ Your Hyrox runs averaged <strong>${fmtTime(last.avgRunSec)}/km</strong>, ${gap >= 0 ? `${Math.round(gap)} s/km slower than` : `${Math.round(-gap)} s/km faster than`} your ${ref.name} best pace (${fmtTime(ref.pace)}/km).`);
     }
   }
+  // Your fastest race with each partner.
+  const byPartner = {};
+  for (const r of state.hyroxRaces) for (const n of r.partners || []) {
+    const k = n.toLowerCase();
+    if (!byPartner[k] || r.finishSec < byPartner[k].r.finishSec) byPartner[k] = { n, r, count: 0 };
+  }
+  for (const r of state.hyroxRaces) for (const n of r.partners || []) byPartner[n.toLowerCase()].count++;
+  const pairs = Object.values(byPartner).sort((a, b) => a.r.finishSec - b.r.finishSec);
+  if (pairs.length >= 2) out.push(`🤝 Fastest with each partner: ${pairs.slice(0, 3).map((p) => `${esc(p.n)} <strong>${fmtTime(p.r.finishSec)}</strong> (${esc(HX_DIV[p.r.division] || '')}${p.count > 1 ? `, ${p.count} races` : ''})`).join('; ')}.`);
   // Lifts: the biggest gain in estimated 1RM over the last 6 months, and lifts with no new best for 4 months.
   const gains = [], stale = [];
   for (const n of liftNames()) {

@@ -350,3 +350,6 @@ label.own-icon { flex-direction: row; font-weight: 400; color: var(--muted); }
 .insights li { font-size: 14px; line-height: 1.45; }
 .seg { flex-wrap: wrap; }
 .seg-btn { white-space: nowrap; }
+.grid2 .span2 { grid-column: 1 / -1; }
+.me-pick .chips { margin-top: 6px; }
+.chip-btn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
