@@ -623,7 +623,16 @@ const periodWord = () => (cycleMode() ? 'pay cycle' : 'month');
 /* ---------- Credit card statement cycles ---------- */
 // Statement closes on statementDay (default: last day of the month); the bill is due on dueDay after that
 // (default: 3 weeks after the statement).
-function cardStatementIn(a, y, m) { return isoOf(y, m, Math.min(a.statementDay || 31, daysInMonth(y, m))); }
+// The statement day as set (day of the month; past the month's end = its last day).
+function cardStatementNominal(a, y, m) { return isoOf(y, m, Math.min(a.statementDay || 31, daysInMonth(y, m))); }
+// When it falls on a weekend the statement closes on the working day before (the Friday), as most banks do;
+// a card can turn this off (stmtWeekend: false).
+function cardStatementIn(a, y, m) {
+  const iso = cardStatementNominal(a, y, m);
+  if (a.stmtWeekend === false) return iso;
+  const dow = new Date(y, m - 1, parseISO(iso).d).getDay();
+  return dow === 6 ? addDaysISO(iso, -1) : dow === 0 ? addDaysISO(iso, -2) : iso;
+}
 function cardDueFor(a, stmt) {
   if (!a.dueDay) return addDaysISO(stmt, 21);
   const { y, m, d } = parseISO(stmt);
@@ -632,12 +641,14 @@ function cardDueFor(a, stmt) {
   return isoOf(n.y, n.m, Math.min(a.dueDay, daysInMonth(n.y, n.m)));
 }
 // The statement period that a date falls in: {from, to (statement date), due}.
+// The due date follows the statement day as set, even when the statement closed early for a weekend.
 function cardStatementWindow(a, iso) {
   const { y, m } = parseISO(iso);
-  let s = cardStatementIn(a, y, m);
-  if (iso > s) { const n = parseISO(addMonthsISO(isoOf(y, m, 1), 1)); s = cardStatementIn(a, n.y, n.m); }
-  const p = parseISO(addMonthsISO(s.slice(0, 8) + '01', -1));
-  return { from: addDaysISO(cardStatementIn(a, p.y, p.m), 1), to: s, due: cardDueFor(a, s) };
+  // Start a month early: an early close can move a statement into the month before.
+  let k = parseISO(addMonthsISO(isoOf(y, m, 1), -1));
+  for (let g = 0; g < 4 && cardStatementIn(a, k.y, k.m) < iso; g++) k = parseISO(addMonthsISO(isoOf(k.y, k.m, 1), 1));
+  const p = parseISO(addMonthsISO(isoOf(k.y, k.m, 1), -1));
+  return { from: addDaysISO(cardStatementIn(a, p.y, p.m), 1), to: cardStatementIn(a, k.y, k.m), due: cardDueFor(a, cardStatementNominal(a, k.y, k.m)) };
 }
 // Actual spending on a card between two dates (card payments not counted, refunds subtracted).
 function cardSpendBetween(id, from, to) {

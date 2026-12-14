@@ -503,6 +503,8 @@ function accountSheet(id) {
         <label>Statement closes on day of the month (optional)
           <input id="accStmtDay" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="e.g. 15 — blank = end of month" value="${a && a.statementDay ? a.statementDay : ''}">
         </label>
+        <label class="check"><input type="checkbox" id="accStmtWeekend" ${a && a.stmtWeekend === false ? '' : 'checked'}>
+          If the statement day is a Saturday or Sunday, the statement closes on the Friday before</label>
         <label>Bill due on day of the month (optional)
           <input id="accDueDay" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="e.g. 25" value="${a && a.dueDay ? a.dueDay : ''}">
         </label>
@@ -541,7 +543,8 @@ function accountSheet(id) {
       const due = parseInt($('#accDueDay').value, 10);
       const stmt = parseInt($('#accStmtDay').value, 10);
       Object.assign(data, { payFromId: $('#accPayFrom').value, limit: isNaN(limit) ? 0 : limit,
-        dueDay: due >= 1 && due <= 31 ? due : 0, statementDay: stmt >= 1 && stmt <= 31 ? stmt : 0 });
+        dueDay: due >= 1 && due <= 31 ? due : 0, statementDay: stmt >= 1 && stmt <= 31 ? stmt : 0,
+        stmtWeekend: $('#accStmtWeekend').checked });
     }
     data.start = start;
     data.startDate = $('#accStartDate').value || '';
