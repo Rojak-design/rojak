@@ -1070,6 +1070,27 @@ function findBalanceCandidates(text, forCard, bill) {
   return [...found.values()].sort((a, b) => b.score - a.score || b.cents - a.cents);
 }
 
+// A greyscale copy of a screenshot for reading: small text over a colourful or blurred background (e.g. a
+// notification on the lock screen) reads much better without the colour.
+async function greyscale(file) {
+  try {
+    const url = URL.createObjectURL(file);
+    const im = new Image(); im.src = url; await im.decode(); URL.revokeObjectURL(url);
+    const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+    for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    x.putImageData(d, 0, 0);
+    return c;
+  } catch (err) { return file; }
+}
+// Reads the greyscale copy first; if `ok` says it found nothing useful, reads the original too.
+async function readScreenshot(worker, file, ok) {
+  const { data } = await worker.recognize(await greyscale(file));
+  if (ok(data)) return data;
+  return (await worker.recognize(file)).data;
+}
+
 async function readBalanceFromScreenshot(file) {
   const run = ++ocrRun;
   const box = $('#reconOcr');
@@ -1078,7 +1099,7 @@ async function readBalanceFromScreenshot(file) {
   let text = '';
   try {
     const worker = await getOcrWorker((p) => show(`🔎 Reading the balance from your screenshot… ${Math.round(p * 100)}%`));
-    ({ data: { text } } = await worker.recognize(file));
+    ({ text } = await readScreenshot(worker, file, (d) => findBalanceCandidates(d.text, isCard($('#reconAccount').value)).length > 0));
   } catch (err) {
     console.warn(err);
     show('Couldn\'t read the screenshot on this phone — type the balance below.');
@@ -1384,7 +1405,7 @@ const MERCHANTS = [
 // Amounts on a receipt or payment screen, best guess first: [{cents, label}].
 // Prefers amounts labelled total / paid / fare, with a currency, in large text; skips promos (cashback, up to, vouchers…).
 // Words next to an amount that describe it rather than name a shop.
-const GENERIC_LABEL = /total|amount|paid|\bpay|fare|price|charged|balance|\bdue\b|\bgst\b|\btax\b|cashback|discount|you\b|sgd|^s\$/i;
+const GENERIC_LABEL = /total|amount|paid|\bpay|\bfare\b|\bprice\b|charged|balance|\bdue\b|\bgst\b|\btax\b|cashback|discount|you\b|sgd|^s\$|\bwith\b|\bvisa\b|mastercard|\bamex\b|debit|credit|\bcard\b/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 // A date in OCR text (22/11/2026, 22-11-26, 22 Nov 2026) as YYYY-MM-DD; day first, as in Singapore.
 function dateIn(text) {
@@ -1422,6 +1443,11 @@ function findSpendCandidates(lines) {
       // wrap onto the next line ("SWEET CHEEKS" / "HOLLAND"), and the date is on a line just under it.
       const name = l.text.replace(m[0], '').replace(/[^\w\s&()'.,/-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
       let vendor = /[a-z]{3,}/i.test(name) && !GENERIC_LABEL.test(name) ? name : '';
+      if (!vendor && i > 0) {
+        // A payment notification: the shop is the title above ("FAIRPRICE GROUP HA… 20:22").
+        const above = prevText.replace(/\s*\d{1,2}:\d{2}\s*$/, '').replace(/[.…]+$/, '').replace(/^[^A-Za-z]+/, '').trim();
+        if (!/\d[.,]\d{2}/.test(prevText) && /^[A-Za-z][A-Za-z0-9&'.,\/ -]{2,39}$/.test(above) && !GENERIC_LABEL.test(above) && !dateIn(prevText)) vendor = above;
+      }
       let date = '';
       for (let k = i + 1; k <= i + 3 && k < lines.length; k++) {
         const nt = lines[k].text;
@@ -1469,6 +1495,9 @@ function noteCandidates(text, lines) {
   return { notes: out, merchant };
 }
 
+// OCR result → [{text, h (line height)}].
+const ocrLines = (data) => (data.lines && data.lines.length ? data.lines.map((l) => ({ text: l.text.trim(), h: l.bbox ? l.bbox.y1 - l.bbox.y0 : 0 }))
+  : data.text.split(/\n+/).map((t) => ({ text: t.trim(), h: 0 }))).filter((l) => l.text);
 let txOcrRun = 0;
 async function fillTxFromScreenshot(file, opts) {
   const run = ++txOcrRun;
@@ -1478,15 +1507,14 @@ async function fillTxFromScreenshot(file, opts) {
   let data;
   try {
     const worker = await getOcrWorker((p) => show(`🔎 Reading your screenshot… ${Math.round(p * 100)}%`));
-    ({ data } = await worker.recognize(file));
+    data = await readScreenshot(worker, file, (d) => findSpendCandidates(ocrLines(d)).length > 0);
   } catch (err) {
     console.warn(err);
     show('Couldn\'t read the screenshot on this phone — type the details below.');
     return;
   }
   if (run !== txOcrRun || !$('#txForm')) return;
-  const lines = (data.lines && data.lines.length ? data.lines.map((l) => ({ text: l.text.trim(), h: l.bbox ? l.bbox.y1 - l.bbox.y0 : 0 }))
-    : data.text.split(/\n+/).map((t) => ({ text: t.trim(), h: 0 }))).filter((l) => l.text);
+  const lines = ocrLines(data);
   const amounts = findSpendCandidates(lines);
   const found = noteCandidates(data.text, lines);
   const { merchant } = found;
@@ -1500,7 +1528,7 @@ async function fillTxFromScreenshot(file, opts) {
     $('#txAmount').value = (c / 100).toFixed(2);
     box.querySelectorAll('[data-amt]').forEach((x) => x.classList.toggle('on', +x.dataset.amt === c));
     const a = amounts.find((x) => x.cents === c);
-    if (a && a.vendor) setNote(a.vendor);
+    if (a && a.vendor && listMode) setNote(a.vendor);
     if (listMode && a) setCat(merchantOf(a));
     if (a && a.date && a.date <= today() && $('#txDate').value !== a.date) {
       $('#txDate').value = a.date;
@@ -1530,7 +1558,7 @@ async function fillTxFromScreenshot(file, opts) {
   const firstCat = setCat(listMode ? merchantOf(amounts[0]) : merchant ? [null, merchant.note, merchant.cat] : null);
   if (firstCat) catMsg = ` Category set to <strong>${esc(firstCat)}</strong>.`;
   const first = amounts[0] || {};
-  const note0 = first.vendor || notes[0];
+  const note0 = (amounts.filter((a) => a.vendor).length < 2 && merchant ? merchant.note : first.vendor) || notes[0];
   show(`<div>✅ Filled in${amounts.length ? ` <strong>${money(first.cents)}</strong>` : ''}${note0 ? ` and the note “${esc(note0)}”` : ''}${first.date && first.date <= today() ? `, dated ${esc(niceDate(first.date))}` : ''}.${catMsg} Check it matches — you can change anything.${amounts.length > 1 ? ' Tapping another amount below also picks its name and date.' : ''}</div>
     ${amounts.length > 1 ? `<div class="muted small" style="margin-top:6px">Other amounts in the screenshot:</div>
       <div class="chips">${amounts.slice(0, 5).map((c) => `<button type="button" class="chip" data-amt="${c.cents}">${money(c.cents)}${c.vendor || c.label ? `<span>${esc(c.vendor || c.label)}${c.date ? ` · ${esc(shortDate(c.date))}` : ''}</span>` : ''}</button>`).join('')}</div>` : ''}
