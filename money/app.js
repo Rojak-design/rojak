@@ -1507,6 +1507,9 @@ function itemNames(lines) {
   }
   return out;
 }
+// Food and drink words, for items bought (sets the category to Food).
+const FOOD_WORDS = /\b(noodles?|mee|mian|bee\s*hoon|kway\s*teow|kuey\s*teow|ramen|udon|pho|pasta|spaghetti|laksa|rice|nasi|briyani|biryani|porridge|congee|chicken|duck|pork|beef|mutton|lamb|fish|prawns?|shrimp|crab|sotong|squid|egg|eggs|tofu|tau\s*huay|dumplings?|dim\s*sum|bao|pau|wanton|wonton|soup|curry|satay|rojak|popiah|prata|roti|naan|thosai|dosa|toast|kaya|bread|bun|sandwich|burger|pizza|fries|wrap|salad|sushi|bento|set|meal|combo|cake|croissant|pastry|donut|doughnut|waffle|pancake|ice\s*cream|dessert|chendol|cendol|kopi|teh|milo|coffee|latte|cappuccino|americano|espresso|mocha|tea|bubble\s*tea|boba|milk|juice|smoothie|soda|coke|water|beer)\b/i;
+const isFood = (items) => items.some((x) => FOOD_WORDS.test(x));
 const itemsNote = (items) => (items.length > 2 ? `${items.slice(0, 2).join(', ')} +${items.length - 2} more` : items.join(', ')).slice(0, 80);
 // OCR result → [{text, h (line height)}].
 const ocrLines = (data) => (data.lines && data.lines.length ? data.lines.map((l) => ({ text: l.text.trim(), h: l.bbox ? l.bbox.y1 - l.bbox.y0 : 0 }))
@@ -1574,6 +1577,8 @@ async function fillTxFromScreenshot(file, opts) {
   // Not a list of transactions: what was bought (item lines) makes the best note, then a known merchant.
   const items = amounts.filter((a) => a.vendor).length < 2 && !first.ride ? itemNames(lines) : [];
   if (items.length) notes.unshift(itemsNote(items));
+  // Food or drinks bought → Food (unless you've picked a category).
+  if (isFood(items)) { const c = setCat([null, '', 'Food']); if (c) catMsg = ` Category set to <strong>${esc(c)}</strong>.`; }
   const note0 = items.length ? notes[0] : (amounts.filter((a) => a.vendor).length < 2 && merchant ? merchant.note : first.vendor) || notes[0];
   show(`<div>✅ Filled in${amounts.length ? ` <strong>${money(first.cents)}</strong>` : ''}${note0 ? ` and the note “${esc(note0)}”` : ''}${first.date && first.date <= today() ? `, dated ${esc(niceDate(first.date))}` : ''}.${catMsg} Check it matches — you can change anything.${amounts.length > 1 ? ' Tapping another amount below also picks its name and date.' : ''}</div>
     ${amounts.length > 1 ? `<div class="muted small" style="margin-top:6px">Other amounts in the screenshot:</div>
