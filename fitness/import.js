@@ -61,7 +61,7 @@ async function prepImage(file) {
     a[i] = a[i + 1] = a[i + 2] = Math.min(255, y);
   }
   g.putImageData(d, 0, 0);
-  return { canvas: c, url, color };
+  return { canvas: c, url, color, img };
 }
 
 // The text of a screenshot as lines, each with its position and words.
@@ -262,16 +262,46 @@ function parseTodayCard(shot) {
 
 /* ---------- What kind of screenshot is it? ---------- */
 /* ---------- Hyrox race result ---------- */
+// The subtitle line scrolls sideways, so the city can be cut off at the start ("japore", "umpur"): completed from the
+// cities that host Hyrox when it's the end of one of them.
+const HX_CITIES = ['Singapore', 'Kuala Lumpur', 'Jakarta', 'Bangkok', 'Taipei', 'Hong Kong', 'Manila', 'Shanghai', 'Beijing', 'Shenzhen', 'Guangzhou',
+  'Seoul', 'Incheon', 'Tokyo', 'Yokohama', 'Osaka', 'Mumbai', 'Delhi', 'Bengaluru', 'Sydney', 'Melbourne', 'Brisbane', 'Perth', 'Auckland', 'Dubai',
+  'Abu Dhabi', 'Doha', 'Riyadh', 'Jeddah', 'Cape Town', 'Johannesburg', 'London', 'Manchester', 'Birmingham', 'Glasgow', 'Dublin', 'Paris',
+  'Lyon', 'Nice', 'Amsterdam', 'Rotterdam', 'Utrecht', 'Maastricht', 'Brussels', 'Berlin', 'Hamburg', 'Cologne', 'Köln', 'Frankfurt', 'Munich',
+  'München', 'Stuttgart', 'Düsseldorf', 'Hannover', 'Leipzig', 'Karlsruhe', 'Vienna', 'Wien', 'Zurich', 'Geneva', 'Milan', 'Rome', 'Turin',
+  'Madrid', 'Barcelona', 'Valencia', 'Malaga', 'Lisbon', 'Porto', 'Copenhagen', 'Stockholm', 'Oslo', 'Helsinki', 'Warsaw', 'Gdansk', 'Poznan',
+  'Prague', 'Budapest', 'Istanbul', 'New York', 'Chicago', 'Dallas', 'Houston', 'Austin', 'Miami', 'Atlanta', 'Boston', 'Washington DC',
+  'Los Angeles', 'Anaheim', 'San Diego', 'Phoenix', 'Denver', 'Seattle', 'Toronto', 'Vancouver', 'Montreal', 'Mexico City', 'Monterrey',
+  'Sao Paulo', 'Rio de Janeiro', 'Buenos Aires', 'Santiago', 'Bogota', 'Lima'];
+function hxCity(loc) {
+  loc = loc.replace(/[^A-Za-zÀ-ÿ.'\s-]+.*$/, '').trim();
+  const l = loc.toLowerCase();
+  const same = HX_CITIES.find((c) => c.toLowerCase() === l);
+  if (same) return same;
+  for (const tail of [l, l.slice(1)]) {
+    const hit = tail.length >= 4 ? HX_CITIES.filter((c) => c.toLowerCase().endsWith(tail)) : [];
+    if (hit.length === 1) return hit[0];
+  }
+  return loc.charAt(0).toUpperCase() + loc.slice(1);
+}
+
 // Any text in one part of the screenshot, read again enlarged (e.g. "#OV 18 · #AG 10" on a coloured badge).
+// From the original picture in grey (not the black-and-white one): dark text on a light badge stays dark on light.
 async function readTextAt(shot, x0, y0, x1, y1) {
   const c = shot.canvas;
   x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(c.width, Math.round(x1)); y1 = Math.min(c.height, Math.round(y1));
   if (x1 - x0 < 8 || y1 - y0 < 8) return '';
-  const W = await getOcr(), K = 2, PAD = 30, crop = document.createElement('canvas');
+  const src = shot.img || c, sc = shot.img ? c.width / shot.img.width : 1;
+  const W = await getOcr(), K = 3, PAD = 30, crop = document.createElement('canvas');
   crop.width = (x1 - x0) * K + PAD * 2; crop.height = (y1 - y0) * K + PAD * 2;
   const g = crop.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, crop.width, crop.height);
-  g.drawImage(c, x0, y0, x1 - x0, y1 - y0, PAD, PAD, (x1 - x0) * K, (y1 - y0) * K);
+  g.drawImage(src, x0 / sc, y0 / sc, (x1 - x0) / sc, (y1 - y0) / sc, PAD, PAD, (x1 - x0) * K, (y1 - y0) * K);
+  if (shot.img) {
+    const d = g.getImageData(0, 0, crop.width, crop.height), a = d.data;
+    for (let i = 0; i < a.length; i += 4) a[i] = a[i + 1] = a[i + 2] = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2];
+    g.putImageData(d, 0, 0);
+  }
   await W.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
   return (await W.recognize(crop)).data.text;
 }
@@ -301,14 +331,15 @@ async function parseHyroxResult(shot) {
   });
   // Rankings: in the text, or on the badge under the finish time.
   let rk = shot.text;
-  if (!/\bOV\b/.test(rk) && fi >= 0) {
+  if (!(/OV\s*\W{0,3}\d/.test(rk) && /AG\s*\W{0,3}\d/.test(rk)) && fi >= 0) {
     const fl = L.slice(fi + 1, fi + 3).find((x) => /\d{1,2}:\d{2}/.test(x.text)) || L[fi];
     const next = L.find((x) => x.y0 > fl.y1 + 4);
     rk = await readTextAt(shot, shot.W * 0.15, fl.y1, shot.W * 0.85, next ? next.y0 : fl.y1 + (fl.y1 - fl.y0) * 1.5);
   }
-  const ov = rk.match(/#?\s*OV\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})/), ag = rk.match(/#?\s*AG\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})/);
+  const ov = rk.match(/OV\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})(?![A-Za-z\d])/), ag = rk.match(/AG\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})(?![A-Za-z\d])/);
   if (ov) v.rankOverall = +ov[1];
   if (ag) v.rankAge = +ag[1];
+  if (v.rankOverall != null && v.rankAge != null && v.rankAge > v.rankOverall) delete v.rankOverall;
   // Under the title: "Kuala Lumpur · Doubles Women · 30-34" — separators can be read as "-", "*" or "|", and the line can
   // wrap. The category is found by its words, the location is what comes before it, the age group what comes after.
   const CAT = /\b(?:(?:pro|open)\s+)?(?:doubles|relay|open|pro)\s+(?:women|men|mixed)\b|\bmixed\s+doubles\b/i;
@@ -329,7 +360,17 @@ async function parseHyroxResult(shot) {
     const age = rest.match(/\b(\d{2})\s*[-–]\s*(\d{2})\b|\b(\d{2})\s*\+/);
     if (age) v.ageGroup = age[3] ? `${age[3]}+` : `${age[1]}-${age[2]}`;
     const loc = line.slice(0, line.indexOf(m[0])).split(/\s+[-·•*|]\s+|\s*[·•*|]\s*/).map((x) => x.replace(/^[^A-Za-z]+/, '').replace(/^[A-Z]{1,2}\s+(?=[A-Z][a-z])/, '').trim()).filter((x) => /[A-Za-z]{3,}/.test(x))[0];
-    if (loc) v.location = loc;
+    if (loc) v.location = hxCity(loc);
+    // The race date at the end: "29 Nov 26", "1 Mar 26" (two-digit year) or "21 Mar" (no year: the latest one past).
+    const dm = rest.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+(\d{4}|\d{2})(?!\d))?/i);
+    if (dm) {
+      const day = +dm[1], mon = MONTHS.indexOf(dm[2].toLowerCase());
+      let year = dm[3] ? +dm[3] : null;
+      if (year != null && year < 100) year += 2000;
+      if (year == null) { const now = new Date(); year = now.getFullYear(); if (new Date(year, mon, day) > now) year--; }
+      const d = new Date(year, mon, day);
+      if (day >= 1 && day <= 31 && d.getMonth() === mon) v.date = isoDay(d);
+    }
   }
   return v;
 }
@@ -576,10 +617,10 @@ async function importShots(files) {
     $('#ocrList') && $('#ocrList').appendChild(row);
     ocrProgress = (p) => { const bar = $('#ocrBar'); if (bar) bar.style.width = `${((i + p) / files.length) * 100}%`; };
     try {
-      const { canvas, url, color } = await prepImage(file);
+      const { canvas, url, color, img } = await prepImage(file);
       lastUrls.push(url);
       const shot = await readShot(canvas);
-      shot.color = color;
+      shot.color = color; shot.img = img;
       shot.kind = detect(shot);
       shot.url = url;
       shots.push(shot);
@@ -615,7 +656,7 @@ async function review(shots) {
     const values = await parseHyroxResult(s);
     if (values.finishSec == null) continue;
     steps.push(() => hyroxForm(null, { values,
-      banner: `<div class="import-banner"><div>📷 <strong>Read your Hyrox race result.</strong> The numbers read are marked — check them against the screenshot. The race date isn't on this screen: set it. Nothing is saved until you tap Save.</div>${thumbs([s])}</div>`,
+      banner: `<div class="import-banner"><div>📷 <strong>Read your Hyrox race result.</strong> The numbers read are marked — check them against the screenshot. ${values.date ? `Dated ${esc(niceDate(values.date))}, from the screen.` : 'No date read: set the race date.'} Nothing is saved until you tap Save.</div>${thumbs([s])}</div>`,
       onDone: () => next() }));
   }
   const prShots = shots.filter((s) => s.kind === 'garminRecords');
