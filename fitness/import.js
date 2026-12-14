@@ -372,6 +372,16 @@ async function parseHyroxResult(shot) {
       if (day >= 1 && day <= 31 && d.getMonth() === mon) v.date = isoDay(d);
     }
   }
+  // The athletes: each name ("Shana Lim") has its age group and races under it ("30-34 · 6 races").
+  const NAME = /^(?:[A-Z]{1,3}\s+)?([A-Z][A-Za-z'’.-]+(?:\s+[A-Z][A-Za-z'’.-]+){1,3})$/;
+  const end = L.findIndex((l) => /races?\s+together|finish\s*time/i.test(l.text));
+  const names = [];
+  for (let i = 0; i < (end > 0 ? end : L.length) - 1; i++) {
+    const t = L[i].text.replace(/\s+(?:PB|PE)\s*\d.*$/i, '').replace(/\s+[^A-Za-z]+$/, '').trim();
+    const m = t.match(NAME);
+    if (m && /\b\d{2}\s*[-–]\s*\d{2}\b|\d+\s+races?\b/i.test(L[i + 1].text) && !/race result|search/i.test(t)) names.push(m[1]);
+  }
+  if (names.length) v.athletes = [...new Set(names)];
   return v;
 }
 
