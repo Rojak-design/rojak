@@ -95,7 +95,7 @@ function latestRecord(f) {
   const fast = {};
   const t = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
   for (const r of runs) if (fast[r.distance] == null || r.timeSec < fast[r.distance]) { fast[r.distance] = r.timeSec; found.push({ date: r.date, value: t(r.timeSec), what: `Fastest ${names[r.distance] || r.distance}` }); }
-  const hx = {}, hxDiv = { open: 'Open', pro: 'Pro', doubles: 'Doubles', relay: 'Relay' };
+  const hx = {}, hxDiv = { open: 'Open', pro: 'Pro', doubles: 'Doubles', mixed: 'Mixed doubles', relay: 'Relay' };
   for (const r of ((f && f.hyroxRaces) || []).slice().sort((a, b) => a.date.localeCompare(b.date))) {
     if (hx[r.division] == null || r.finishSec < hx[r.division]) { hx[r.division] = r.finishSec; found.push({ date: r.date, value: t(r.finishSec), what: `Hyrox ${hxDiv[r.division] || ''} best` }); }
   }
