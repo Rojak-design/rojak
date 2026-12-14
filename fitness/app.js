@@ -9,6 +9,8 @@
      nameCats:          { 'activity name (lower case)': catId }   categories you picked for a name, used next time
      lifts:             { id, date, name, weightKg, reps, source }   any weight × reps; bests and est. 1RM worked out
      runRecords:        { id, date, distance: '5k' | '10k' | 'half' | 'full', timeSec, source }   run times
+     hyroxRecords:      { id, date, event (HYROX ids: 'race', 'run', 'skierg'…), division: 'open' | 'pro' | 'doubles' |
+                          'relay', timeSec, source }   Hyrox times; bests are per event and division
      links:             { id, date (added), name, url }   your own links, e.g. a workout spreadsheet in Google Drive
      bodyMeasurements:  { id, date, weightKg, heightCm, bodyFatPct }          one per day
      recoveryDays:      { id, date, recoveryScore, hrvMs, restingHr, sleepHours, sleepScore, bodyBattery, source,
@@ -60,13 +62,13 @@ function guessCat(name) {
 }
 
 /* ---------- State ---------- */
-const emptyState = () => ({ categories: [], activities: [], nameCats: {}, lifts: [], runRecords: [], links: [], bodyMeasurements: [], recoveryDays: [], settings: {} });
+const emptyState = () => ({ categories: [], activities: [], nameCats: {}, lifts: [], runRecords: [], hyroxRecords: [], links: [], bodyMeasurements: [], recoveryDays: [], settings: {} });
 let state = emptyState();
 
 async function load() {
   const saved = await Rojak.load('fitness');
   state = Object.assign(emptyState(), saved || {});
-  for (const k of ['categories', 'activities', 'lifts', 'runRecords', 'links', 'bodyMeasurements', 'recoveryDays']) if (!Array.isArray(state[k])) state[k] = [];
+  for (const k of ['categories', 'activities', 'lifts', 'runRecords', 'hyroxRecords', 'links', 'bodyMeasurements', 'recoveryDays']) if (!Array.isArray(state[k])) state[k] = [];
   if (!state.nameCats || typeof state.nameCats !== 'object') state.nameCats = {};
   if (!state.settings || typeof state.settings !== 'object') state.settings = {};
   if (migrate() && saved) await save();
@@ -283,6 +285,11 @@ function recordDays() {
   const fast = {};
   for (const r of [...state.runRecords].sort((a, b) => a.date.localeCompare(b.date))) {
     if (fast[r.distance] == null || r.timeSec < fast[r.distance]) { fast[r.distance] = r.timeSec; add(r.date, `Fastest ${runOf(r.distance).name}: ${fmtTime(r.timeSec)}`); }
+  }
+  const hx = {};
+  for (const r of [...state.hyroxRecords].sort((a, b) => a.date.localeCompare(b.date))) {
+    const k = r.event + ' ' + r.division;
+    if (hx[k] == null || r.timeSec < hx[k]) { hx[k] = r.timeSec; add(r.date, `Hyrox ${hyroxOf(r.event).name} (${HX_DIV[r.division] || r.division}): ${fmtTime(r.timeSec)}`); }
   }
   return out;
 }
@@ -592,17 +599,105 @@ function renderRecords() {
   }).join('');
   $('#records').innerHTML = `<div class="card"><h2>Fastest runs</h2><div class="tiles runs">${runs}</div></div>
     <div class="card"><div class="card-head"><h2>Max lifts</h2><button type="button" class="link-btn" id="addLift">+ Log a lift</button></div>
-      ${names.length ? `<div class="list">${lifts}</div>` : '<div class="empty">No lifts yet.<br>Log any weight × reps — your best and estimated 1-rep max are worked out for each lift.</div>'}</div>`;
+      ${names.length ? `<div class="list">${lifts}</div>` : '<div class="empty">No lifts yet.<br>Log any weight × reps — your best and estimated 1-rep max are worked out for each lift.</div>'}</div>
+    ${hyroxCard()}`;
   $$('[data-run]').forEach((b) => b.addEventListener('click', () => runSheet(b.dataset.run)));
   $$('[data-lift]').forEach((b) => b.addEventListener('click', () => liftSheet(b.dataset.lift)));
   $('#addLift').addEventListener('click', () => liftForm(null));
+  bindHyroxCard();
 }
 function recordChoice() {
   openSheet('Add a record', `<div class="form">
     <button type="button" class="btn" id="chLift">🏋️‍♀️ Log a lift</button>
-    <button type="button" class="btn secondary" id="chRun">🏃‍♀️ Add a run time</button></div>`);
+    <button type="button" class="btn secondary" id="chRun">🏃‍♀️ Add a run time</button>
+    <button type="button" class="btn secondary" id="chHyrox">🛷 Add a Hyrox time</button></div>`);
   $('#chLift').addEventListener('click', () => liftForm(null));
   $('#chRun').addEventListener('click', () => runForm(null));
+  $('#chHyrox').addEventListener('click', () => hyroxForm(null));
+}
+
+/* ---------- Hyrox: race, stations, runs and Roxzone ---------- */
+// In race order. Bests are kept per division, since weights differ (e.g. the sleds and wall balls in Pro).
+const HYROX = [
+  { id: 'race', name: 'Race (finish time)', short: 'Race' },
+  { id: 'run', name: '1 km run (fastest)', short: '1 km run' },
+  { id: 'skierg', name: 'SkiErg 1000 m', short: 'SkiErg' },
+  { id: 'sledpush', name: 'Sled push 50 m', short: 'Sled push' },
+  { id: 'sledpull', name: 'Sled pull 50 m', short: 'Sled pull' },
+  { id: 'bbj', name: 'Burpee broad jumps 80 m', short: 'Burpee broad jumps' },
+  { id: 'row', name: 'Row 1000 m', short: 'Row' },
+  { id: 'farmers', name: "Farmers carry 200 m", short: 'Farmers carry' },
+  { id: 'lunges', name: 'Sandbag lunges 100 m', short: 'Sandbag lunges' },
+  { id: 'wallballs', name: 'Wall balls 100 reps', short: 'Wall balls' },
+  { id: 'runtotal', name: 'Running total (8 × 1 km)', short: 'Running total' },
+  { id: 'roxzone', name: 'Roxzone (transitions)', short: 'Roxzone' }
+];
+const HX_DIV = { open: 'Open', pro: 'Pro', doubles: 'Doubles', relay: 'Relay' };
+const hyroxOf = (id) => HYROX.find((x) => x.id === id) || { id, name: id, short: id };
+const hyroxOf2 = (event, division) => state.hyroxRecords.filter((r) => r.event === event && r.division === division).sort((a, b) => b.date.localeCompare(a.date));
+// The division shown: the last one picked, else the one of the latest time saved, else Open.
+const hxDivision = () => state.settings.hyroxDivision || ([...state.hyroxRecords].sort((a, b) => b.date.localeCompare(a.date))[0] || {}).division || 'open';
+function hyroxCard() {
+  const div = hxDivision();
+  const tiles = HYROX.map((e) => { const b = fastest(hyroxOf2(e.id, div)); return `<button type="button" class="tile run-tile${b ? '' : ' empty-tile'}" data-hx="${e.id}">
+      <div class="label">${esc(e.short)}</div><div class="value">${b ? esc(fmtTime(b.timeSec)) : '–'}</div>
+      <div class="label">${b ? esc(niceDate(b.date)) : 'Tap to add'}</div></button>`; }).join('');
+  return `<div class="card"><div class="card-head"><h2>🛷 Hyrox</h2><button type="button" class="link-btn" id="addHyrox">+ Add a time</button></div>
+    <div class="seg" role="group" aria-label="Division">${Object.entries(HX_DIV).map(([k, v]) => `<button type="button" class="seg-btn${k === div ? ' on' : ''}" data-hxdiv="${k}" aria-pressed="${k === div}">${v}</button>`).join('')}</div>
+    <div class="tiles runs">${tiles}</div></div>`;
+}
+function bindHyroxCard() {
+  $$('[data-hx]').forEach((b) => b.addEventListener('click', () => hyroxSheet(b.dataset.hx, hxDivision())));
+  $$('[data-hxdiv]').forEach((b) => b.addEventListener('click', async () => { state.settings.hyroxDivision = b.dataset.hxdiv; await save(); render(); }));
+  $('#addHyrox').addEventListener('click', () => hyroxForm(null));
+}
+// One event in one division: the fastest, its times over time, and every time saved.
+function hyroxSheet(event, division) {
+  const e = hyroxOf(event), list = hyroxOf2(event, division), b = fastest(list);
+  const pts = [...list].reverse().map((r) => ({ date: r.date, v: r.timeSec, label: `${niceDate(r.date)}: ${fmtTime(r.timeSec)}` }));
+  openSheet(`${e.short} · ${HX_DIV[division]}`, `<div class="form">
+    ${b ? `<div class="tiles"><div class="tile"><div class="label">Fastest · ${esc(e.name)}</div><div class="value">${esc(fmtTime(b.timeSec))}</div><div class="label">${esc(niceDate(b.date))}</div></div></div>` : `<div class="empty">No ${esc(e.short)} times in ${esc(HX_DIV[division])} yet.</div>`}
+    ${pts.length > 1 ? `<div><div class="label-t">Time (faster at the top)</div>${lineChart([{ name: e.short, cls: 's1', points: pts }], { title: `Hyrox ${e.short} times over time`, invert: true, fmt: (v) => fmtTime(v) })}</div>` : ''}
+    <div class="list">${list.map((r) => { const ctx = dayContext(r.date); return `<button type="button" class="item" data-hr="${r.id}">
+      <div class="left"><div class="title">${esc(fmtTime(r.timeSec))}${r === b ? ' 🏆' : ''}</div><div class="sub">${esc(niceDate(r.date))}${ctx ? ' · ' + esc(ctx) : ''}</div></div></button>`; }).join('')}</div>
+    <button type="button" class="btn" id="hxAdd">+ Add a ${esc(e.short)} time</button></div>`);
+  $$('[data-hr]').forEach((el) => el.addEventListener('click', () => hyroxForm(el.dataset.hr)));
+  $('#hxAdd').addEventListener('click', () => hyroxForm(null, event, division));
+}
+function hyroxForm(id, event, division) {
+  const ex = id ? state.hyroxRecords.find((r) => r.id === id) : null;
+  const ev = ex ? ex.event : event || 'race', dv = ex ? ex.division : division || hxDivision();
+  openSheet(ex ? 'Edit Hyrox time' : 'Add a Hyrox time', `<form class="form" id="hxForm" novalidate>
+      <label>Event <select id="hxEvent">${HYROX.map((e) => `<option value="${e.id}" ${e.id === ev ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
+      <label>Division <select id="hxDiv">${Object.entries(HX_DIV).map(([k, v]) => `<option value="${k}" ${k === dv ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Time <span class="hint">e.g. 4:35 or 1:18:42 (a dot works as ":")</span><input id="hxTime" inputmode="decimal" placeholder="e.g. 4.35" value="${ex ? esc(fmtTime(ex.timeSec)) : ''}" autocomplete="off"></label>
+      <label>Date <input type="date" id="hxDate" value="${esc(ex ? ex.date : today())}"></label>
+      <div class="hint" id="hxShow">&nbsp;</div>
+      <button class="btn" type="submit">Save</button>
+      ${ex ? '<button type="button" class="btn danger" id="hxDel">Delete</button>' : ''}
+    </form>`);
+  const showT = () => { const t = parseTime($('#hxTime').value); $('#hxShow').textContent = t > 0 ? fmtTime(t) : '\u00a0'; };
+  $('#hxTime').addEventListener('input', showT); showT();
+  if (!ex) $('#hxTime').focus();
+  $('#hxForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const event = $('#hxEvent').value, division = $('#hxDiv').value, timeSec = parseTime($('#hxTime').value), date = $('#hxDate').value;
+    if (!(timeSec >= 10 && timeSec <= 6 * 3600)) return toast('Check the time (e.g. 4:35 or 1:18:42)');
+    if (!date) return toast('Pick a date');
+    const before = fastest(hyroxOf2(event, division).filter((r) => r !== ex));
+    const entry = { event, division, timeSec, date };
+    if (ex) Object.assign(ex, entry); else state.hyroxRecords.push(Object.assign({ id: uid(), source: 'manual' }, entry));
+    state.settings.hyroxDivision = division;
+    await save();
+    render();
+    hyroxSheet(event, division);
+    toast(before && timeSec < before.timeSec ? `🏆 New best Hyrox ${hyroxOf(event).short}: ${fmtTime(timeSec)}` : 'Saved');
+  });
+  if (ex) $('#hxDel').addEventListener('click', async () => {
+    if (!confirm(`Delete the Hyrox ${hyroxOf(ex.event).short} time ${fmtTime(ex.timeSec)}?`)) return;
+    state.hyroxRecords = state.hyroxRecords.filter((r) => r !== ex);
+    await save(); render(); hyroxSheet(ex.event, ex.division); toast('Deleted');
+  });
 }
 
 // One lift: best by reps, est. 1RM over time (with body weight below on the same dates), and every entry.

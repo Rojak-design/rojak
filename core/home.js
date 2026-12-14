@@ -95,6 +95,11 @@ function latestRecord(f) {
   const fast = {};
   const t = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
   for (const r of runs) if (fast[r.distance] == null || r.timeSec < fast[r.distance]) { fast[r.distance] = r.timeSec; found.push({ date: r.date, value: t(r.timeSec), what: `Fastest ${names[r.distance] || r.distance}` }); }
+  const hx = {}, hxNames = { race: 'Race', run: '1 km run', skierg: 'SkiErg', sledpush: 'Sled push', sledpull: 'Sled pull', bbj: 'Burpee broad jumps', row: 'Row', farmers: 'Farmers carry', lunges: 'Sandbag lunges', wallballs: 'Wall balls', runtotal: 'Running total', roxzone: 'Roxzone' };
+  for (const r of ((f && f.hyroxRecords) || []).slice().sort((a, b) => a.date.localeCompare(b.date))) {
+    const k = r.event + ' ' + r.division;
+    if (hx[k] == null || r.timeSec < hx[k]) { hx[k] = r.timeSec; found.push({ date: r.date, value: t(r.timeSec), what: `Hyrox ${hxNames[r.event] || r.event}` }); }
+  }
   return found.sort((a, b) => b.date.localeCompare(a.date))[0] || null;
 }
 function renderFitness(f) {

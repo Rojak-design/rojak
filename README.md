@@ -58,6 +58,7 @@ Coral-coloured, so it's easy to tell apart from Money. It keeps the metrics side
   - Tap a lift for its best by reps (1RM, 3RM, 5RM…), one chart of estimated 1RM (solid) and body weight (dashed, blue) over the same dates, both in kg on the same scale, and every entry with that day's body weight, recovery, HRV and sleep — to see how they line up. Saving a new best says so.
   - Tap a distance for every time saved and a chart of them (faster at the top). Times can be typed with dots: `22.21`, `1.51.49`.
   - **📷 Import Garmin Personal Records**: a screenshot of Garmin Connect's Personal Records → Running page reads the 5K, 10K, half and marathon times and dates. Each time is kept, so the history builds as your records come down; ones already saved are unticked.
+  - **🛷 Hyrox**: your best times for the race, the fastest 1 km run, each station (SkiErg 1000 m, sled push and pull 50 m, burpee broad jumps 80 m, row 1000 m, farmers carry 200 m, sandbag lunges 100 m, wall balls 100), the running total and Roxzone — per division (Open, Pro, Doubles, Relay, switched at the top of the card, since weights differ). **+ Add a time** (or **+** → Add a Hyrox time); tap an event for its history and chart. New bests get a 🏆 on the calendar.
   - Weights logged in the earlier version's workouts were added as lifts (the best set of each movement in each workout).
 - **Body** – body weight, height and (optionally) body fat %, one entry per day. Shows the latest weight and the change since the entry before, BMI and body fat.
 - **Recovery** – recovery score, HRV, resting heart rate, sleep (h:mm or hours), sleep quality (Whoop's sleep performance or Garmin's sleep score) and Body Battery (Garmin), one entry per day. The recovery score is green (67%+), yellow (34–66%) or red, as in Whoop.
@@ -66,7 +67,7 @@ Coral-coloured, so it's easy to tell apart from Money. It keeps the metrics side
 Screenshots are read on the phone with the same bundled reader as Money (`money/ocr`) and never saved or uploaded; tap one in the check screen to see it bigger.
 
 Saved in the shared store under `mod:fitness`, every entry with its own `date` (YYYY-MM-DD), so other modules (e.g. a habit tracker) can read it:
-`categories` (`{id, name, icon, color, words}`, in the order shown), `activities` (`{date, time, name, catId, source}`), `nameCats` (`{'activity name': catId}`, categories picked for a name), `lifts` (`{date, name, weightKg, reps}`), `runRecords` (`{date, distance: 5k|10k|half|full, timeSec}`), `links` (`{date, name, url}`),
+`categories` (`{id, name, icon, color, words}`, in the order shown), `activities` (`{date, time, name, catId, source}`), `nameCats` (`{'activity name': catId}`, categories picked for a name), `lifts` (`{date, name, weightKg, reps}`), `runRecords` (`{date, distance: 5k|10k|half|full, timeSec}`), `hyroxRecords` (`{date, event, division, timeSec}`), `links` (`{date, name, url}`),
 `bodyMeasurements` (`{date, weightKg, heightCm, bodyFatPct}`), `recoveryDays` (`{date, recoveryScore, hrvMs, restingHr, sleepHours, sleepScore, bodyBattery, sources}`). Empty numbers are saved as `null`. Workouts logged with the earlier version are kept in `workouts` / `workoutTypes` and shown on the calendar.
 
 ## Habits module
