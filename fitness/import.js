@@ -309,16 +309,27 @@ async function parseHyroxResult(shot) {
   const ov = rk.match(/#?\s*OV\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})/), ag = rk.match(/#?\s*AG\s*[^\dA-Za-z]{0,3}\s*(\d{1,5})/);
   if (ov) v.rankOverall = +ov[1];
   if (ag) v.rankAge = +ag[1];
-  // "Kuala Lumpur · Doubles Women · 30-34"
-  const sub = L.find((l) => /\b(open|pro|doubles|relay)\b/i.test(l.text) && /\b(men|women|mixed)\b/i.test(l.text));
-  if (sub) {
-    const parts = sub.text.split(/\s+[-·•]\s+/).map((x) => x.trim()).filter(Boolean);
-    const cat = parts.find((x) => /\b(open|pro|doubles|relay)\b/i.test(x));
-    if (cat) { v.category = cat; v.division = (cat.match(/\b(open|pro|doubles|relay)\b/i)[1] || 'open').toLowerCase(); }
-    const age = parts.find((x) => /^\d{2}\s*[-–]\s*\d{2}$|^\d{2}\+$/.test(x));
-    if (age) v.ageGroup = age.replace(/\s+/g, '');
-    const loc = parts[0] && parts[0] !== cat ? parts[0].replace(/^(?:[^A-Za-z]*\S{0,2}[^A-Za-z\s]\S*\s+|[^A-Za-z]+)/, '').replace(/^[A-Z]{1,2}\s+(?=[A-Z][a-z])/, '').trim() : '';
-    if (loc && /[A-Za-z]{3,}/.test(loc)) v.location = loc;
+  // Under the title: "Kuala Lumpur · Doubles Women · 30-34" — separators can be read as "-", "*" or "|", and the line can
+  // wrap. The category is found by its words, the location is what comes before it, the age group what comes after.
+  const CAT = /\b(?:(?:pro|open)\s+)?(?:doubles|relay|open|pro)\s+(?:women|men|mixed)\b|\bmixed\s+doubles\b/i;
+  // The category may itself wrap ("… Doubles" / "Mixed · 35-39").
+  const wrapped = (i) => L[i + 1] && /\b(open|pro|doubles|relay|mixed)\W*$/i.test(L[i].text) && CAT.test(L[i].text.replace(/\W*$/, '') + ' ' + L[i + 1].text.replace(/^\W+/, ''));
+  const ci = L.findIndex((l, i) => CAT.test(l.text) || wrapped(i));
+  if (ci >= 0) {
+    const ti = L.findIndex((l) => /race\s*result/i.test(l.text));
+    const before = ci - 1 > ti && ti >= 0 ? L[ci - 1].text + ' · ' : '';
+    const after = !CAT.test(L[ci].text) ? ' ' + L[ci + 1].text.replace(/^\W+/, '')
+      : L[ci + 1] && !/races|finish/i.test(L[ci + 1].text) && L[ci + 1].y0 - L[ci].y1 < (L[ci].y1 - L[ci].y0) * 1.5 ? ' · ' + L[ci + 1].text : '';
+    const line = before + (CAT.test(L[ci].text) ? L[ci].text : L[ci].text.replace(/\W*$/, '')) + after;
+    const m = line.match(CAT);
+    v.category = m[0].replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\b(Women|Men|Mixed|Doubles|Relay|Open|Pro)\b/g, (w) => w);
+    v.division = /mixed/i.test(m[0]) && /doubles/i.test(m[0]) ? 'mixed' : (m[0].match(/\b(doubles|relay|pro|open)\b/i)[1] || 'open').toLowerCase();
+    if (/^\s*pro\b/i.test(m[0]) && !/doubles|relay/i.test(m[0])) v.division = 'pro';
+    const rest = line.slice(line.indexOf(m[0]) + m[0].length);
+    const age = rest.match(/\b(\d{2})\s*[-–]\s*(\d{2})\b|\b(\d{2})\s*\+/);
+    if (age) v.ageGroup = age[3] ? `${age[3]}+` : `${age[1]}-${age[2]}`;
+    const loc = line.slice(0, line.indexOf(m[0])).split(/\s+[-·•*|]\s+|\s*[·•*|]\s*/).map((x) => x.replace(/^[^A-Za-z]+/, '').replace(/^[A-Z]{1,2}\s+(?=[A-Z][a-z])/, '').trim()).filter((x) => /[A-Za-z]{3,}/.test(x))[0];
+    if (loc) v.location = loc;
   }
   return v;
 }

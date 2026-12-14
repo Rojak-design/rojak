@@ -348,3 +348,5 @@ label.own-icon { flex-direction: row; font-weight: 400; color: var(--muted); }
 .seg-btn.on { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .insights ul { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .insights li { font-size: 14px; line-height: 1.45; }
+.seg { flex-wrap: wrap; }
+.seg-btn { white-space: nowrap; }

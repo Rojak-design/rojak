@@ -9,7 +9,7 @@
      nameCats:          { 'activity name (lower case)': catId }   categories you picked for a name, used next time
      lifts:             { id, date, name, weightKg, reps, source }   any weight × reps; bests and est. 1RM worked out
      runRecords:        { id, date, distance: '5k' | '10k' | 'half' | 'full', timeSec, source }   run times
-     hyroxRaces:        { id, date, location, division: 'open' | 'pro' | 'doubles' | 'relay', category, ageGroup,
+     hyroxRaces:        { id, date, location, division: 'open' | 'pro' | 'doubles' | 'mixed' (mixed doubles) | 'relay', category, ageGroup,
                           finishSec, runningSec, functionalSec, roxzoneSec, avgPaceSec, avgRunSec, percentile (top %),
                           rankOverall, rankAge, source }   Hyrox race results; bests are per division
      links:             { id, date (added), name, url }   your own links, e.g. a workout spreadsheet in Google Drive
@@ -618,7 +618,7 @@ function recordChoice() {
 
 /* ---------- Hyrox races ---------- */
 // One entry per race, with the numbers a race result shows. Bests are per division (weights differ).
-const HX_DIV = { open: 'Open', pro: 'Pro', doubles: 'Doubles', relay: 'Relay' };
+const HX_DIV = { open: 'Open', pro: 'Pro', doubles: 'Doubles', mixed: 'Mixed doubles', relay: 'Relay' };
 const HX_TIMES = [
   { key: 'finishSec', label: 'Finish time', ph: 'e.g. 1:10:37' },
   { key: 'runningSec', label: 'Running', ph: 'e.g. 39:16' },
