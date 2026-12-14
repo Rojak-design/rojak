@@ -504,7 +504,7 @@ function accountSheet(id) {
           <input id="accStmtDay" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="e.g. 15 — blank = end of month" value="${a && a.statementDay ? a.statementDay : ''}">
         </label>
         <label class="check"><input type="checkbox" id="accStmtWeekend" ${a && a.stmtWeekend === false ? '' : 'checked'}>
-          If the statement day is a weekend or public holiday, the statement closes on the working day before</label>
+          If the statement day or due day is a weekend or public holiday, it moves to the working day before</label>
         <label>Bill due on day of the month (optional)
           <input id="accDueDay" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="e.g. 25" value="${a && a.dueDay ? a.dueDay : ''}">
         </label>

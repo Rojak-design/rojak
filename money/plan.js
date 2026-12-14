@@ -638,21 +638,24 @@ const SG_HOLIDAYS = new Set([
 const isWorkingDay = (iso) => { const { y, m, d } = parseISO(iso); const w = new Date(y, m - 1, d).getDay(); return w !== 0 && w !== 6 && !SG_HOLIDAYS.has(iso); };
 // When it falls on a weekend or a public holiday the statement closes on the working day before, as banks do;
 // a card can turn this off (stmtWeekend: false).
-function cardStatementIn(a, y, m) {
-  let iso = cardStatementNominal(a, y, m);
+function cardStatementIn(a, y, m) { return workingDayOnOrBefore(a, cardStatementNominal(a, y, m)); }
+// The previous working day when a date is a weekend or public holiday (unless the card turns this off).
+function workingDayOnOrBefore(a, iso) {
   if (a.stmtWeekend === false) return iso;
   for (let g = 0; g < 7 && !isWorkingDay(iso); g++) iso = addDaysISO(iso, -1);
   return iso;
 }
+// The bill's due date: the due day after the statement day (as set); on a weekend or public holiday it's the
+// working day before (2 Jan on a Saturday, with 1 Jan a holiday → 31 Dec).
 function cardDueFor(a, stmt) {
-  if (!a.dueDay) return addDaysISO(stmt, 21);
+  if (!a.dueDay) return workingDayOnOrBefore(a, addDaysISO(stmt, 21));
   const { y, m, d } = parseISO(stmt);
-  if (a.dueDay > d) return isoOf(y, m, Math.min(a.dueDay, daysInMonth(y, m)));
+  if (a.dueDay > d) return workingDayOnOrBefore(a, isoOf(y, m, Math.min(a.dueDay, daysInMonth(y, m))));
   const n = parseISO(addMonthsISO(isoOf(y, m, 1), 1));
-  return isoOf(n.y, n.m, Math.min(a.dueDay, daysInMonth(n.y, n.m)));
+  return workingDayOnOrBefore(a, isoOf(n.y, n.m, Math.min(a.dueDay, daysInMonth(n.y, n.m))));
 }
 // The statement period that a date falls in: {from, to (statement date), due}.
-// The due date follows the statement day as set, even when the statement closed early for a weekend.
+// The due date is worked out from the statement day as set, even when the statement closed early.
 function cardStatementWindow(a, iso) {
   const { y, m } = parseISO(iso);
   // Start a month early: an early close can move a statement into the month before.
