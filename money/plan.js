@@ -625,13 +625,24 @@ const periodWord = () => (cycleMode() ? 'pay cycle' : 'month');
 // (default: 3 weeks after the statement).
 // The statement day as set (day of the month; past the month's end = its last day).
 function cardStatementNominal(a, y, m) { return isoOf(y, m, Math.min(a.statementDay || 31, daysInMonth(y, m))); }
-// When it falls on a weekend the statement closes on the working day before (the Friday), as most banks do;
+// Singapore public holidays on weekdays (incl. Mondays in lieu), from MOM's lists. Holidays on a weekend
+// don't need listing (weekends are skipped anyway). Add each new year's list when MOM announces it (June).
+const SG_HOLIDAYS = new Set([
+  // 2025
+  '2025-01-01', '2025-01-29', '2025-01-30', '2025-03-31', '2025-04-18', '2025-05-01', '2025-05-12', '2025-10-20', '2025-12-25',
+  // 2026
+  '2026-01-01', '2026-02-17', '2026-02-18', '2026-04-03', '2026-05-01', '2026-05-27', '2026-06-01', '2026-08-10', '2026-11-09', '2026-12-25',
+  // 2027
+  '2027-01-01', '2027-02-08', '2027-03-10', '2027-03-26', '2027-05-17', '2027-05-20', '2027-08-09', '2027-10-28'
+]);
+const isWorkingDay = (iso) => { const { y, m, d } = parseISO(iso); const w = new Date(y, m - 1, d).getDay(); return w !== 0 && w !== 6 && !SG_HOLIDAYS.has(iso); };
+// When it falls on a weekend or a public holiday the statement closes on the working day before, as banks do;
 // a card can turn this off (stmtWeekend: false).
 function cardStatementIn(a, y, m) {
-  const iso = cardStatementNominal(a, y, m);
+  let iso = cardStatementNominal(a, y, m);
   if (a.stmtWeekend === false) return iso;
-  const dow = new Date(y, m - 1, parseISO(iso).d).getDay();
-  return dow === 6 ? addDaysISO(iso, -1) : dow === 0 ? addDaysISO(iso, -2) : iso;
+  for (let g = 0; g < 7 && !isWorkingDay(iso); g++) iso = addDaysISO(iso, -1);
+  return iso;
 }
 function cardDueFor(a, stmt) {
   if (!a.dueDay) return addDaysISO(stmt, 21);
