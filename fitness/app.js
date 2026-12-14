@@ -660,11 +660,13 @@ function bindHyroxCard() {
 }
 // Add or edit a race. `imp` (from a screenshot): { values, banner, onDone }.
 function hyroxForm(id, imp) {
-  const ex = id ? state.hyroxRaces.find((r) => r.id === id) : null;
+  const ex = id ? state.hyroxRaces.find((r) => r.id === id)
+    : imp && imp.values.date ? state.hyroxRaces.find((r) => r.date === imp.values.date && r.finishSec === imp.values.finishSec) : null;
   const v = Object.assign({ division: hxDivision(), date: today() }, ex || {}, imp ? imp.values : {});
   const tv = (k) => (v[k] != null ? fmtTime(v[k]) : ''), nv = (k) => (v[k] != null ? v[k] : '');
   openSheet(imp ? 'Check imported race' : ex ? 'Edit Hyrox race' : 'Add a Hyrox race', `<form class="form" id="hxForm" novalidate>
       ${imp ? imp.banner : ''}
+      ${imp && ex ? '<div class="hint">This race is already saved — saving updates it.</div>' : ''}
       <div class="grid2">
         <label>Date <input type="date" id="hxDate" value="${esc(v.date)}"></label>
         <label>Division <select id="hxDiv">${Object.entries(HX_DIV).map(([k, d]) => `<option value="${k}" ${k === v.division ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
@@ -721,7 +723,7 @@ function insights() {
   const last = hxRaces()[0];
   if (last) {
     const prev = hxRaces(last.division).find((r) => r !== last && r.date <= last.date);
-    if (prev) {
+    if (prev && prev.finishSec !== last.finishSec) {
       const d = last.finishSec - prev.finishSec;
       const parts = [['running', 'runningSec'], ['functional', 'functionalSec'], ['Roxzone', 'roxzoneSec']]
         .filter(([, k]) => last[k] != null && prev[k] != null).map(([n, k]) => [n, last[k] - prev[k]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
