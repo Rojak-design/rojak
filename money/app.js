@@ -1582,7 +1582,7 @@ async function fillTxFromScreenshot(file, opts) {
   const note0 = items.length ? notes[0] : (amounts.filter((a) => a.vendor).length < 2 && merchant ? merchant.note : first.vendor) || notes[0];
   show(`<div>✅ Filled in${amounts.length ? ` <strong>${money(first.cents)}</strong>` : ''}${note0 ? ` and the note “${esc(note0)}”` : ''}${first.date && first.date <= today() ? `, dated ${esc(niceDate(first.date))}` : ''}.${catMsg} Check it matches — you can change anything.${amounts.length > 1 ? ' Tapping another amount below also picks its name and date.' : ''}</div>
     ${amounts.length > 1 ? `<div class="muted small" style="margin-top:6px">Other amounts in the screenshot:</div>
-      <div class="chips">${amounts.slice(0, 5).map((c) => `<button type="button" class="chip" data-amt="${c.cents}">${money(c.cents)}${c.vendor || c.label ? `<span>${esc(c.vendor || c.label)}${c.date ? ` · ${esc(shortDate(c.date))}` : ''}</span>` : ''}</button>`).join('')}</div>` : ''}
+      <div class="chips">${amounts.slice(0, listMode ? 30 : 5).map((c) => `<button type="button" class="chip" data-amt="${c.cents}">${money(c.cents)}${c.vendor || c.label ? `<span>${esc(c.vendor || c.label)}${c.date ? ` · ${esc(shortDate(c.date))}` : ''}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${notes.length > 1 ? `<div class="muted small" style="margin-top:6px">Other notes:</div>
       <div class="chips">${notes.map((n) => `<button type="button" class="chip" data-note="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}`);
   box.querySelectorAll('[data-amt]').forEach((x) => x.addEventListener('click', () => setAmount(+x.dataset.amt)));
