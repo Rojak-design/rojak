@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Rojak">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- When app files change, bump ?v= here, in money/index.html, fitness/index.html, habits/index.html and the version in sw.js (keep them all the same). -->
-  <link rel="stylesheet" href="core/home.css?v=113">
+  <link rel="stylesheet" href="core/home.css?v=114">
 </head>
 <body>
   <!-- She and the cat peek over the top edge of the first card (the water bottles); the header's bottom is that edge. -->
@@ -132,23 +132,24 @@
   <!-- Memories: one photo full screen -->
   <div id="memView" class="mem-view hidden" role="dialog" aria-modal="true" aria-label="Photo">
     <img id="memViewImg" alt="">
-    <div class="mem-view-top"><span id="memViewInfo"></span><button type="button" id="memViewClose" aria-label="Close">✕</button></div>
+    <div class="mem-view-top"><div><div id="memViewInfo"></div><div id="memViewWhy" class="mem-view-why"></div></div><button type="button" id="memViewClose" aria-label="Close">✕</button></div>
     <button type="button" class="mem-view-nav prev" id="memViewPrev" aria-label="Previous photo">‹</button>
     <button type="button" class="mem-view-nav next" id="memViewNext" aria-label="Next photo">›</button>
-    <div class="mem-view-bottom"><button type="button" id="memViewDel">🗑 Delete</button></div>
+    <div class="mem-view-bottom"><button type="button" id="memViewMove">📅 Move to another day</button><button type="button" id="memViewDel">🗑 Delete</button>
+      <input type="date" id="memMoveDate" class="mem-pick" tabindex="-1" aria-hidden="true"></div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="core/store.js?v=113"></script>
-  <script src="core/avatar.js?v=113"></script>
-  <script src="core/weather.js?v=113"></script>
-  <script src="core/water.js?v=113"></script>
-  <script src="core/cat.js?v=113"></script>
-  <script src="habits/rules.js?v=113"></script>
-  <script src="habits/engine.js?v=113"></script>
-  <script src="core/photostore.js?v=113"></script>
-  <script src="core/memories.js?v=113"></script>
-  <script src="core/home.js?v=113"></script>
+  <script src="core/store.js?v=114"></script>
+  <script src="core/avatar.js?v=114"></script>
+  <script src="core/weather.js?v=114"></script>
+  <script src="core/water.js?v=114"></script>
+  <script src="core/cat.js?v=114"></script>
+  <script src="habits/rules.js?v=114"></script>
+  <script src="habits/engine.js?v=114"></script>
+  <script src="core/photostore.js?v=114"></script>
+  <script src="core/memories.js?v=114"></script>
+  <script src="core/home.js?v=114"></script>
 </body>
 </html>

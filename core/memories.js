@@ -163,8 +163,12 @@ const Memories = (() => {
     const p = await Photos.getPhoto(x.id);
     const img = $m('#memViewImg');
     if (p) { const u = URL.createObjectURL(p.full || p.thumb); viewUrls.push(u); img.src = u; }
-    const when = x.takenAt ? `${label(x.date)}, ${new Date(x.takenAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : `${label(x.date)} (no time in the photo's details)`;
+    const when = x.takenAt ? `${label(x.date)}, ${new Date(x.takenAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : label(x.date);
+    // Where the date came from (photos added before this was saved: from the photo if it had a time).
+    const from = x.dateFrom || (x.takenAt ? 'photo' : '');
+    const why = { name: 'date from the file name', file: 'date from when the file was saved', day: 'no date found: put on the day you were viewing', you: 'moved by you', '': 'no date in the photo\'s details' }[from] || '';
     $m('#memViewInfo').textContent = `${when}${viewList.length > 1 ? ` · ${viewAt + 1} of ${viewList.length}` : ''}`;
+    $m('#memViewWhy').textContent = why;
     $m('#memViewPrev').classList.toggle('hidden', viewAt === 0);
     $m('#memViewNext').classList.toggle('hidden', viewAt >= viewList.length - 1);
   }
@@ -174,6 +178,24 @@ const Memories = (() => {
     $m('#memViewImg').removeAttribute('src');
     viewUrls.forEach((u) => URL.revokeObjectURL(u));
     viewUrls = [];
+  }
+  // Move the photo shown to another day (pick a date).
+  function moveShown() {
+    const x = viewList[viewAt], pick = $m('#memMoveDate');
+    if (!x) return;
+    pick.max = todayIso(); pick.value = x.date;
+    if (pick.showPicker) { try { pick.showPicker(); return; } catch { /* fall back */ } }
+    pick.focus(); pick.click();
+  }
+  async function moveTo(newDay) {
+    const x = viewList[viewAt];
+    if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(newDay) || newDay === x.date) return;
+    await Photos.move(x.id, newDay);
+    viewList.splice(viewAt, 1);
+    if (viewAt >= viewList.length) viewAt = viewList.length - 1;
+    await render();
+    toast(`Moved to ${label(newDay)}`);
+    if (!viewList.length) closeView(); else showView();
   }
   async function deleteShown() {
     const x = viewList[viewAt];
@@ -231,6 +253,8 @@ const Memories = (() => {
     // Full screen
     $m('#memViewClose').addEventListener('click', closeView);
     $m('#memViewDel').addEventListener('click', deleteShown);
+    $m('#memViewMove').addEventListener('click', moveShown);
+    $m('#memMoveDate').addEventListener('change', (e) => moveTo(e.target.value));
     $m('#memViewPrev').addEventListener('click', () => { if (viewAt > 0) { viewAt--; showView(); } });
     $m('#memViewNext').addEventListener('click', () => { if (viewAt < viewList.length - 1) { viewAt++; showView(); } });
     onSwipe($m('#memView'), (k) => { const n = viewAt + k; if (n >= 0 && n < viewList.length) { viewAt = n; showView(); } });

@@ -3,7 +3,8 @@
 
    Kept in the same on-phone database as everything else (IndexedDB, see store.js), but apart from the modules'
    data, so the main backup stays small and restoring a module never touches photos:
-     'photos:index'   { items: [{ id, date: 'YYYY-MM-DD', takenAt (ISO or null), addedAt (ISO), savedAt, bytes, w, h }] }
+     'photos:index'   { items: [{ id, date: 'YYYY-MM-DD', takenAt (local time or null), dateFrom, addedAt (ISO), savedAt, bytes, w, h }] }
+                      (dateFrom: where the date came from — 'photo', 'name', 'file', 'day' (the day being viewed) or 'you')
                       (w, h: the photo's shape, so the collage can show it whole)
      'photo:<id>'     { id, full: Blob (JPEG, longest side 1600px), thumb: Blob (JPEG, 480px) }
    "Delete all data" leaves photos alone; they have their own "Delete all photos" and "Back up photos".
@@ -33,21 +34,63 @@ const Photos = (() => {
   const saveIndex = () => dbSet(INDEX, index);
   const usage = () => ({ count: items().length, bytes: items().reduce((s, x) => s + (x.bytes || 0), 0) });
 
-  /* ---------- When the photo was taken (EXIF, in JPEG files) ---------- */
-  // Returns { date: 'YYYY-MM-DD', at: ISO-like local time } or null.
-  async function takenDate(file) {
+  /* ---------- When the photo was taken ---------- */
+  // Looks, in this order, at:
+  //   'photo'  the date stored in the photo (EXIF: camera photos; JPEG, and also HEIC, WebP and PNG files)
+  //   'name'   a date in the file name, as phones and chat apps name them: IMG-20261213-WA0057.jpg (WhatsApp),
+  //            IMG_20261215_123620_486.jpg (Telegram, Samsung), Screenshot_20261215-123620.png, PXL_20261215_…
+  //   'file'   when the file was saved on the phone, if clearly before it was picked (some phones' photo pickers
+  //            give every file the time it was picked, which says nothing about the photo)
+  // Returns { date: 'YYYY-MM-DD', at: local time 'YYYY-MM-DDTHH:MM:SS' or null, from } or null.
+  async function takenDate(file, pickedAt = Date.now()) {
+    return (await dateInPhoto(file)) || dateInName(file.name) || dateOfFile(file, pickedAt);
+  }
+  const validDay = (y, m, d) => {
+    const yy = +y, mm = +m, dd = +d;
+    if (yy < 1990 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
+    const day = `${y}-${m}-${d}`;
+    return day <= isoDay(new Date(Date.now() + 864e5)); // not in the future (a day's leeway for time zones)
+  };
+  async function dateInPhoto(file) {
     try {
-      const buf = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
-      if (buf.getUint16(0) !== 0xFFD8) return null; // not a JPEG
-      let p = 2;
-      while (p + 4 < buf.byteLength) {
-        const marker = buf.getUint16(p), len = buf.getUint16(p + 2);
-        if (marker === 0xFFE1 && buf.getUint32(p + 4) === 0x45786966) return readExif(buf, p + 10); // "Exif"
-        if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) break; // start of image data: no EXIF before it
-        p += 2 + len;
+      const buf = new DataView(await file.slice(0, 512 * 1024).arrayBuffer());
+      if (buf.getUint16(0) === 0xFFD8) { // JPEG: the EXIF block near the start
+        let p = 2;
+        while (p + 4 < buf.byteLength) {
+          const marker = buf.getUint16(p), len = buf.getUint16(p + 2);
+          if (marker === 0xFFE1 && buf.getUint32(p + 4) === 0x45786966) { const r = readExif(buf, p + 10); if (r) return r; break; }
+          if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) break; // start of image data: no EXIF before it
+          p += 2 + len;
+        }
+        return null;
+      }
+      // HEIC / WebP / PNG: find the EXIF block's header ("II*\0" or "MM\0*") and read it.
+      for (let p = 0; p + 8 < buf.byteLength; p++) {
+        const a = buf.getUint32(p);
+        if ((a === 0x49492A00 && buf.getUint32(p + 4, true) === 8) || (a === 0x4D4D002A && buf.getUint32(p + 4) === 8)) {
+          try { const r = readExif(buf, p); if (r) return r; } catch { /* not it: keep looking */ }
+        }
       }
     } catch { /* no date */ }
     return null;
+  }
+  function dateInName(name) {
+    const n = String(name || '');
+    // Date and time: 20261215_123620, 20261215-123620, 2026-12-15 12.36.20, 2026-12-15_12-36-20
+    let m = /(?:^|\D)((?:19|20)\d{2})-?(\d{2})-?(\d{2})[ _T-](\d{2})[.:-]?(\d{2})[.:-]?(\d{2})\d{0,3}(?:\D|$)/.exec(n);
+    if (m && validDay(m[1], m[2], m[3]) && +m[4] < 24 && +m[5] < 60 && +m[6] < 60) {
+      return { date: `${m[1]}-${m[2]}-${m[3]}`, at: `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`, from: 'name' };
+    }
+    // Date only: IMG-20261213-WA0057, 2026-12-13
+    m = /(?:^|\D)((?:19|20)\d{2})(-?)(\d{2})\2(\d{2})(?:\D|$)/.exec(n);
+    if (m && validDay(m[1], m[3], m[4])) return { date: `${m[1]}-${m[3]}-${m[4]}`, at: null, from: 'name' };
+    return null;
+  }
+  function dateOfFile(file, pickedAt) {
+    const t = file.lastModified;
+    if (!t || pickedAt - t < 10 * 60 * 1000) return null; // the time it was picked (or no time): not useful
+    const d = new Date(t);
+    return { date: isoDay(d), at: `${isoDay(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`, from: 'file' };
   }
   function readExif(v, tiff) {
     const le = v.getUint16(tiff) === 0x4949;
@@ -66,7 +109,7 @@ const Photos = (() => {
     const s = exif[0x9003] || exif[0x9004] || ifd0[0x0132]; // taken, digitised, or the file's date
     const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s || '');
     if (!m || m[1] === '0000') return null;
-    return { date: `${m[1]}-${m[2]}-${m[3]}`, at: `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}` };
+    return { date: `${m[1]}-${m[2]}-${m[3]}`, at: `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}`, from: 'photo' };
   }
 
   /* ---------- Shrinking (turned the right way up) ---------- */
@@ -97,20 +140,21 @@ const Photos = (() => {
   // Returns [{ id, date }] for the photos added (skips files that aren't pictures or can't be read).
   async function add(files, fallbackDay, onProgress) {
     if (!index) await load();
-    const added = [];
+    const added = [], pickedAt = Date.now();
     let i = 0;
     for (const file of files) {
       i++;
       if (onProgress) onProgress(i, files.length);
       if (file.type && !file.type.startsWith('image/')) continue;
       try {
-        const when = await takenDate(file);
+        const when = await takenDate(file, pickedAt);
         const img = await decode(file);
         const full = await toJpeg(img, FULL, 0.82), thumb = await toJpeg(img, THUMB, 0.75);
         const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
         if (img.close) img.close();
         const id = newId(), now = new Date().toISOString();
-        const item = { id, date: when ? when.date : fallbackDay, takenAt: when ? when.at : null, addedAt: now, savedAt: now, bytes: full.size + thumb.size, w, h };
+        // dateFrom: where the date came from ('photo', 'name', 'file', or 'day' = the day being viewed).
+        const item = { id, date: when ? when.date : fallbackDay, takenAt: when ? when.at : null, dateFrom: when ? when.from : 'day', addedAt: now, savedAt: now, bytes: full.size + thumb.size, w, h };
         await dbSet('photo:' + id, { id, full, thumb });
         index.items.push(item);
         await saveIndex();
@@ -127,6 +171,16 @@ const Photos = (() => {
     x.w = w; x.h = h;
     clearTimeout(sizeTimer);
     sizeTimer = setTimeout(() => saveIndex().catch(() => {}), 500);
+  }
+  // Moves a photo to another day (keeping its time of day, if it has one).
+  async function move(id, day) {
+    if (!index) await load();
+    const x = items().find((y) => y.id === id);
+    if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    x.date = day;
+    if (x.takenAt) x.takenAt = day + x.takenAt.slice(10);
+    x.dateFrom = 'you';
+    await saveIndex();
   }
   async function remove(id) {
     if (!index) await load();
@@ -248,5 +302,5 @@ const Photos = (() => {
     return { added, skipped };
   }
 
-  return { load, items, onDay, getPhoto, add, setSize, remove, removeAll, usage, backupFile, restoreFile, takenDate };
+  return { load, items, onDay, getPhoto, add, setSize, move, remove, removeAll, usage, backupFile, restoreFile, takenDate };
 })();
