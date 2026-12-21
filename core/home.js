@@ -201,8 +201,10 @@ async function renderBooks(data) {
   const year = done.filter((b) => b.finish.startsWith(t.slice(0, 4))).length;
   const reading = books.filter((b) => b.status === 'reading').sort((a, b) => (b.start || b.date || '').localeCompare(a.start || a.date || ''));
   // On the shelf: the books being read (with a bookmark), then the books finished this year, newest first.
-  // The bottom shelf fills first (most recent on the left); books 6–10 go on a top shelf (6th top-left), which
-  // only appears when there are more than 5; anything past 10 is "+N" at the end of the top shelf.
+  // The shelf fills in reading order like a real one: the bottom row first, then the top row (which only appears
+  // from the 6th book). In each row the newest book is on the left, so the next book always goes to the left of
+  // the last one, and the current read is top-left once the bottom row is full. Up to 10 books (the most recent);
+  // older ones are "+N" at the right end of the bottom row.
   const finished = done.filter((b) => b.finish.startsWith(t.slice(0, 4)))
     .sort((a, b) => b.finish.localeCompare(a.finish) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const onShelf = [...reading, ...finished];
@@ -225,13 +227,15 @@ async function renderBooks(data) {
   for (const u of bookUrls) URL.revokeObjectURL(u);
   bookUrls = urls;
   const more = onShelf.length - shown.length;
-  const bottom = covers.slice(0, ROW), top = covers.slice(ROW);
+  // `covers` is newest first: the newest (up to 5) are the top row, the 5 before them the bottom row.
+  const upTop = Math.max(0, covers.length - ROW);
+  const top = covers.slice(0, upTop), bottom = covers.slice(upTop);
   const two = top.length > 0;
   const level = (list, extra) => `<div class="shelf${two ? ' two' : ''}"><div class="shelf-back">${list.join('')}${extra}</div><div class="shelf-plank"></div></div>`;
   const caption = reading.length === 1 ? `Reading ${esc(reading[0].title)}${reading[0].author ? ` · ${esc(reading[0].author)}` : ''}`
     : reading.length ? `Reading ${reading.length} books` : finished.length ? 'Nothing on the go — tap to pick your next read' : '';
   el.innerHTML = `
-    ${onShelf.length ? (two ? level(top, more > 0 ? `<div class="shelf-more">+${more}</div>` : '') : '') + level(bottom, '')
+    ${onShelf.length ? (two ? level(top, '') : '') + level(bottom, more > 0 ? `<div class="shelf-more">+${more}</div>` : '')
       : `<div class="shelf empty"><div class="shelf-back"><div class="shelf-msg">${books.length ? 'Empty shelf — tap to pick your next read' : 'Empty shelf — tap to add your first book'}</div></div><div class="shelf-plank"></div></div>`}
     ${caption ? `<div class="shelf-caption">${caption}</div>` : ''}
     <div class="shelf-stats">
