@@ -664,7 +664,7 @@ async function review(shots) {
           ${had ? '<div>• You already have recovery for this day: the numbers read replace those numbers, the rest stay.</div>' : ''}
           <div>• ${headDate ? `Dated ${esc(niceDate(date))}, from the date on the screen.` : 'No date on these screens, so they\'re dated today — change it if they\'re from another day.'}</div>
           ${thumbs(dayShots)}</div>`,
-        onDone: () => { show('recovery'); next(); } })));
+        onDone: () => { render(); next(); } })));
     }
   }
 
