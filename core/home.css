@@ -286,12 +286,10 @@ main { padding: 0 16px; max-width: 640px; margin: 0 auto; }
 /* A book being read has a red bookmark ribbon hanging out of the top. */
 .shelf-book.reading::after { content: ''; position: absolute; z-index: 1; top: 0; right: 9px; width: 9px; height: 20px;
   background: #d62f2f; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
-/* One shelf keeps the bigger covers (66px each, shrinking only when needed). Two shelves have five equal slots that
-   share the full width, so a full row has no gap and covers line up. Past ten books, "+N" sits on the last book's corner. */
+/* Each shelf sizes its covers on its own: 66px each while there's room, shrinking just enough to fill a full row
+   of five (so a full row has no gap). Past ten books, "+N" sits as a badge on the last book's corner. */
 .shelf.two + .shelf.two { margin-top: 12px; }
 .shelf-back { position: relative; }
-.shelf.two .shelf-back { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.shelf.two .shelf-book { width: 100%; }
 .shelf-more { position: absolute; z-index: 2; right: 10px; bottom: 6px; min-width: 26px; padding: 3px 8px; border-radius: 999px;
   background: var(--cream); color: var(--wood-dark); font-weight: 800; font-size: 13px; line-height: 1.2; text-align: center;
   box-shadow: 0 2px 5px rgba(0,0,0,.45); }
