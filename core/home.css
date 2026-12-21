@@ -286,11 +286,13 @@ main { padding: 0 16px; max-width: 640px; margin: 0 auto; }
 /* A book being read has a red bookmark ribbon hanging out of the top. */
 .shelf-book.reading::after { content: ''; position: absolute; z-index: 1; top: 0; right: 9px; width: 9px; height: 20px;
   background: #d62f2f; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
-/* Two levels: five equal slots on each shelf (plus room for "+N"), so covers line up between the shelves. */
+/* Each shelf sizes its covers on its own: 66px each while there's room, shrinking just enough to fill a full row
+   of five (so a full row has no gap). Past ten books, "+N" sits as a badge on the last book's corner. */
 .shelf.two + .shelf.two { margin-top: 12px; }
-.shelf.two .shelf-back { display: grid; grid-template-columns: repeat(5, minmax(0, 66px)) 26px; justify-content: start; }
-.shelf.two .shelf-book { width: 100%; }
-.shelf-more { flex: none; align-self: center; font-weight: 700; font-size: 15px; color: var(--cream); padding: 0 4px; }
+.shelf-back { position: relative; }
+.shelf-more { position: absolute; z-index: 2; right: 10px; bottom: 6px; min-width: 26px; padding: 3px 8px; border-radius: 999px;
+  background: var(--cream); color: var(--wood-dark); font-weight: 800; font-size: 13px; line-height: 1.2; text-align: center;
+  box-shadow: 0 2px 5px rgba(0,0,0,.45); }
 .shelf-msg { flex: 1; align-self: center; text-align: center; font-size: 14px; font-style: italic; color: var(--cream); opacity: .85; padding: 0 10px 12px; }
 .shelf-caption { font-size: 13px; margin-top: 10px; opacity: .92; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shelf-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
