@@ -751,11 +751,29 @@ function recordsSheet(prs, shots, next) {
 // The activities read, each with its category to check. Ones already on the calendar are unticked.
 function activitiesSheet(rows, shots, next) {
   reopen = () => activitiesSheet(rows, shots, next);
-  // Already on the calendar: the same day and time; without a time (e.g. from Today's Activity), the same day and name
-  // or category.
+  // Already on the calendar, each saved session matching one row at most:
+  //  - from the same app: the same day and start time (two EMOMs 11 minutes apart are two sessions);
+  //  - Whoop against Garmin: the same day, starts within 20 minutes and the same category or name (the two apps'
+  //    start times differ a little);
+  //  - without a time (e.g. Garmin's Today's Activity): the same day and name, or category.
   const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-  const dup = (r) => state.activities.find((a) => a.date === r.date && (a.time && r.time ? Math.abs(mins(a.time) - mins(r.time)) <= 20 && (a.catId === guessCat(r.name) || sameName(a.name, r.name))
-    : sameName(a.name, r.name) || a.catId === guessCat(r.name)));
+  const app = (x) => (x.source === 'Whoop' ? 'Whoop' : x.source === 'Garmin' || !x.source ? 'Garmin' : x.source);
+  const score = (a, r) => {
+    if (a.date !== r.date) return null;
+    const sameCat = a.catId === guessCat(r.name), sameN = sameName(a.name, r.name);
+    if (a.time && r.time) {
+      const d = Math.abs(mins(a.time) - mins(r.time));
+      if (app(a) === app(r)) return d <= 1 ? d - (sameN ? 0.5 : 0) : null;
+      return d <= 20 && (sameCat || sameN) ? d - (sameN ? 0.5 : 0) : null;
+    }
+    return sameN ? 0 : sameCat ? 1 : null;
+  };
+  const used = new Set(), match = rows.map((r) => {
+    const best = state.activities.filter((a) => !used.has(a)).map((a) => [a, score(a, r)]).filter(([, sc]) => sc != null).sort((x, y) => x[1] - y[1])[0];
+    if (best) used.add(best[0]);
+    return best ? best[0] : null;
+  });
+  const dup = (r) => match[rows.indexOf(r)];
   openSheet('Check imported activities', `<form class="form" id="iForm" novalidate>
       <div class="import-banner"><div>📷 <strong>Read ${rows.length} activit${rows.length > 1 ? 'ies' : 'y'}</strong> from ${shots.length} screenshot${shots.length > 1 ? 's' : ''}. Check each category — it's what shows on the calendar. Change the category for a name and that name gets it next time too. Nothing is saved until you tap Save.</div>
         <button type="button" class="link-btn" data-cats>Edit categories and icons ›</button>
