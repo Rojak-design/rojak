@@ -184,7 +184,7 @@ async function renderBackupInfo() {
     } catch { /* ignore */ }
   }
 }
-/* ----- Books: a wooden bookshelf with the books being read standing on it ----- */
+/* ----- Books: a wooden bookshelf (one or two levels) with the books being read and finished this year ----- */
 // Books being read stand first (with a bookmark), then this year's finished books. Covers come from the Books module's pictures ('mod:bookcovers'; before Books has moved them there, 'bookcover:<id>'), otherwise Open Library's link,
 // otherwise a plain coloured cover with the title (as in Books).
 let bookUrls = [];
@@ -201,10 +201,12 @@ async function renderBooks(data) {
   const year = done.filter((b) => b.finish.startsWith(t.slice(0, 4))).length;
   const reading = books.filter((b) => b.status === 'reading').sort((a, b) => (b.start || b.date || '').localeCompare(a.start || a.date || ''));
   // On the shelf: the books being read (with a bookmark), then the books finished this year, newest first.
+  // The bottom shelf fills first (most recent on the left); books 6–10 go on a top shelf (6th top-left), which
+  // only appears when there are more than 5; anything past 10 is "+N" at the end of the top shelf.
   const finished = done.filter((b) => b.finish.startsWith(t.slice(0, 4)))
     .sort((a, b) => b.finish.localeCompare(a.finish) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const onShelf = [...reading, ...finished];
-  const MAX = 5, shown = onShelf.slice(0, MAX);
+  const ROW = 5, MAX = ROW * 2, shown = onShelf.slice(0, MAX);
   const urls = [];
   const covers = [];
   let saved = null;
@@ -223,16 +225,14 @@ async function renderBooks(data) {
   for (const u of bookUrls) URL.revokeObjectURL(u);
   bookUrls = urls;
   const more = onShelf.length - shown.length;
+  const bottom = covers.slice(0, ROW), top = covers.slice(ROW);
+  const two = top.length > 0;
+  const level = (list, extra) => `<div class="shelf${two ? ' two' : ''}"><div class="shelf-back">${list.join('')}${extra}</div><div class="shelf-plank"></div></div>`;
   const caption = reading.length === 1 ? `Reading ${esc(reading[0].title)}${reading[0].author ? ` · ${esc(reading[0].author)}` : ''}`
     : reading.length ? `Reading ${reading.length} books` : finished.length ? 'Nothing on the go — tap to pick your next read' : '';
   el.innerHTML = `
-    <div class="shelf ${onShelf.length ? '' : 'empty'}">
-      <div class="shelf-back">
-        ${onShelf.length ? covers.join('') + (more > 0 ? `<div class="shelf-more">+${more}</div>` : '')
-          : `<div class="shelf-msg">${books.length ? 'Empty shelf — tap to pick your next read' : 'Empty shelf — tap to add your first book'}</div>`}
-      </div>
-      <div class="shelf-plank"></div>
-    </div>
+    ${onShelf.length ? (two ? level(top, more > 0 ? `<div class="shelf-more">+${more}</div>` : '') : '') + level(bottom, '')
+      : `<div class="shelf empty"><div class="shelf-back"><div class="shelf-msg">${books.length ? 'Empty shelf — tap to pick your next read' : 'Empty shelf — tap to add your first book'}</div></div><div class="shelf-plank"></div></div>`}
     ${caption ? `<div class="shelf-caption">${caption}</div>` : ''}
     <div class="shelf-stats">
       <div><strong>${month}</strong> book${month === 1 ? '' : 's'} this month</div>
