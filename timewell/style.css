@@ -95,7 +95,7 @@ a { color: var(--primary); }
 .dots .dot { width: 7px; height: 7px; }
 .day-detail { margin-top: 12px; min-height: 48px; }
 .day-detail ul { list-style: none; margin: 6px 0 0; padding: 0; }
-.day-detail li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.day-detail li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; }
 .day-detail p { margin: 4px 0 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }

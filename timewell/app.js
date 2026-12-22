@@ -1,5 +1,5 @@
 /* Time Well Spent: days and hours spent on what matters, from Google Calendar (read-only).
-   This file: connecting, categories and syncing; the charts are in dashboard.js.
+   This file: connecting, categories and syncing; the charts are in dashboard.js, quick-log in log.js.
 
    Saved under 'mod:timewell' (see ../core/store.js):
      settings:   { clientId      your Google Web Client ID (an address for the app, not a password)
@@ -8,6 +8,8 @@
      categories: [{ id, date (added), name, color, sources, daysOnly (true = never show hours) }], in the order shown. sources is what it's linked to, any of:
                    { type: 'calendar', id ('primary' = your main calendar), name, skipAllDay (true = leave out all-day events) }
                    { type: 'color', hex, name }
+                   { type: 'fitness', name }: days with a session in the Fitness module (read from there, see days.js)
+     logs:       [{ id, date, catId, minutes }], days you logged yourself (minutes is 0 when you left the hours out)
      entries:    [{ id: 'date|catId', date (YYYY-MM-DD), catId, minutes }], one per category per day with something
                    in it (minutes is 0 for a day with only all-day events). Worked out by count.js.
    Nothing else about events is ever saved, and titles, places and guests aren't even read. Each sync replaces the
@@ -28,6 +30,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 let state;
 // What was read from Google this time: { calendars, events, names (of colour labels), from }. Kept in memory only.
 let read = null;
+let fitness = null; // the Fitness module's data, only read
 let readAt = 0;
 let problem = '';       // what went wrong last, in plain words
 let busy = false;        // signing in or syncing
@@ -37,12 +40,11 @@ let expiryTimer;
 
 async function load() {
   const saved = (await Rojak.load('timewell')) || {};
-  state = Object.assign({}, saved, { settings: Object.assign({ clientId: '', connectedAt: null, syncedAt: null }, saved.settings),
-    categories: Array.isArray(saved.categories) ? saved.categories : STARTERS.map(([id, name, color]) => ({ id, date: today(), name, color, sources: [] })),
-    entries: Array.isArray(saved.entries) ? saved.entries : [] });
-  // Before v122 a category had one link, `source` (also in older backups).
-  for (const c of state.categories) { if (!Array.isArray(c.sources)) c.sources = c.source ? [c.source] : []; delete c.source; }
+  if (!Array.isArray(saved.categories)) saved.categories = STARTERS.map(([id, name, color]) => ({ id, date: today(), name, color, sources: [] }));
+  state = TimeWell.prepare(saved);
+  await loadFitness();
 }
+async function loadFitness() { try { fitness = (await Rojak.load('fitness')) || null; } catch (err) { console.error(err); } }
 const save = () => Rojak.save('timewell', state);
 
 let toastTimer;
@@ -231,12 +233,11 @@ const SAMSUNG = { '#7986cb': 'light blue', '#33b679': 'mint green', '#8e24aa': '
   '#039be5': 'turquoise', '#616161': 'grey', '#3f51b5': 'dark blue', '#0b8043': 'green', '#d50000': 'red' };
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const dot = (color) => `<span class="dot" style="background:${esc(color || 'var(--muted)')}"></span>`;
-const sourceText = (s) => (s.type === 'calendar' ? `Calendar: ${s.name}` : `Colour: ${s.name}`);
+const sourceText = (s) => (s.type === 'fitness' ? 'Fitness sessions' : s.type === 'calendar' ? `Calendar: ${s.name}` : `Colour: ${s.name}`);
 const linksHtml = (c) => (c.sources.length ? c.sources.map((s) => `<span class="src">${s.type === 'color' ? dot(s.hex) : ''}${esc(sourceText(s))}</span>`).join('') : 'Not linked yet');
 
 function renderCategories() {
   const el = $('#categories');
-  if (!state.settings.connectedAt && !state.settings.syncedAt) { el.innerHTML = ''; return; }
   const anyLinked = state.categories.some((c) => c.sources.length);
   el.innerHTML = `<div class="card"><h2>Categories</h2>
     <p class="muted small">${anyLinked ? 'Tap one to change its name, colour or links.' : 'Tap a category to link it to calendars or event colours.'}</p>
@@ -248,7 +249,7 @@ function renderCategories() {
 }
 
 // Everything a category can be linked to, as [value, colour, name, how many events, source].
-const valueOf = (s) => (s.type === 'calendar' ? 'cal:' + s.id : 'col:' + s.hex);
+const valueOf = (s) => (s.type === 'fitness' ? 'fitness' : s.type === 'calendar' ? 'cal:' + s.id : 'col:' + s.hex);
 function choices() {
   const byCal = {}, byHex = {}, allDay = {};
   for (const e of read.events) {
@@ -284,6 +285,7 @@ function categoryForm(id) {
   const color = ex ? ex.color : unused, now = new Map((ex ? ex.sources : []).map((s) => [valueOf(s), s]));
   const all = read ? choices() : null;
   const sources = new Map(all ? [...all.calendars, ...all.used, ...all.other].map((x) => [x[0], x[4]]) : []);
+  sources.set('fitness', { type: 'fitness', name: 'Fitness sessions' });
   const missing = [...now].filter(([v]) => !sources.has(v)); // e.g. a calendar that's gone, or signed out
   for (const [v, s] of missing) sources.set(v, s);
   const option = (value, hex, name, n) => {
@@ -301,6 +303,8 @@ function categoryForm(id) {
     <fieldset><legend>Colour in Rojak</legend><div class="swatches">${[...new Set([...COLOURS, color])].map((c, i) => `<label class="swatch"><input type="radio" name="color" value="${esc(c)}" aria-label="Colour ${i + 1}" ${c === color ? 'checked' : ''}><span style="background:${esc(c)}"></span></label>`).join('')}</div></fieldset>
     <fieldset><legend>Counts events from</legend>
       <p class="muted small">Tick as many as you like. Time that overlaps is only counted once. Categories can share a link, e.g. Running and Workout.</p>
+      ${group('In Rojak', [['fitness', '#c2410c', 'Fitness sessions', null]])}
+      <p class="muted small">Every day with a session in the Fitness module. It adds days, not hours.</p>
       ${missing.map(([v, s]) => option(v, s.hex, sourceText(s), null)).join('')}
       ${all ? `${group('Calendars', all.calendars)}${group('Colours you\'ve used', all.used)}
         <details ${all.other.some((x) => now.has(x[0])) ? 'open' : ''}><summary class="more">Other event colours</summary>${all.other.map((x) => option(...x)).join('')}</details>
@@ -325,11 +329,11 @@ function categoryForm(id) {
     const cat = ex || { id: uid(), date: today() };
     Object.assign(cat, { name, color: $('#catForm input[name=color]:checked').value, sources: picked, daysOnly: $('#cDays').checked });
     if (!ex) state.categories.push(cat);
-    if (!picked.length) state.entries = state.entries.filter((x) => x.catId !== cat.id);
+    if (!picked.some((s) => s.type !== 'fitness')) state.entries = state.entries.filter((x) => x.catId !== cat.id);
     if (changed) await recount(); else await save();
     closeSheet();
     render();
-    toast(changed && picked.length && !read ? 'Saved. Reconnect to update the totals' : 'Saved');
+    toast(changed && picked.some((s) => s.type !== 'fitness') && !read ? 'Saved. Reconnect to update the totals' : 'Saved');
   });
   // The all-day choice only shows for calendars that are ticked.
   const showSkips = () => document.querySelectorAll('#catForm [data-skip]').forEach((b) => {
@@ -339,9 +343,10 @@ function categoryForm(id) {
   $('#catForm').addEventListener('change', showSkips);
   showSkips();
   if (ex) $('#catDel').addEventListener('click', async () => {
-    if (!confirm(`Delete “${ex.name}” and the days counted for it? Nothing in Google Calendar changes.`)) return;
+    if (!confirm(`Delete “${ex.name}” and the days counted and logged for it? Nothing in Google Calendar changes.`)) return;
     state.categories = state.categories.filter((c) => c !== ex);
     state.entries = state.entries.filter((x) => x.catId !== ex.id);
+    state.logs = state.logs.filter((x) => x.catId !== ex.id);
     await recount();
     closeSheet();
     render();
@@ -349,7 +354,7 @@ function categoryForm(id) {
   });
 }
 
-function render() { renderConnection(); Dashboard.render(); renderCategories(); renderSetup(); }
+function render() { renderConnection(); QuickLog.render(); Dashboard.render(); renderCategories(); renderSetup(); }
 
 /* ---------- Start ---------- */
 async function init() {
@@ -360,6 +365,7 @@ async function init() {
   }
   const id = state.settings.clientId;
   Dashboard.start();
+  QuickLog.start();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(() => {});
   render();
   if (Google.active(id)) run();
@@ -375,8 +381,9 @@ if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
   });
 }
 // Coming back to the app syncs again if it's been a few minutes, or shows Reconnect if the sign-in ran out.
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || busy || !state || !state.settings.clientId || !$('#sheet').classList.contains('hidden')) return;
-  if (Google.active(state.settings.clientId) && Date.now() - readAt > 5 * 60000) run(); else { renderConnection(); Dashboard.render(); }
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || busy || !state || !$('#sheet').classList.contains('hidden')) return;
+  await loadFitness();
+  if (state.settings.clientId && Google.active(state.settings.clientId) && Date.now() - readAt > 5 * 60000) run(); else { renderConnection(); Dashboard.render(); }
 });
 init();
