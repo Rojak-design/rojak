@@ -123,13 +123,17 @@ Wood-brown, to suit the bookshelf.
 Saved in the shared store under `mod:books`, every entry with a date: `books` (`{title, author, status: want|reading|finished, start, finish, rating (1–5 or null), notes, genres (genre ids, 1–3; missing on books not tagged yet), date (the day it was added), olKey, coverId (Open Library), hasCover}`), `genres` (`{id, name}`, in the order shown). Cover pictures are saved as a module of their own, `mod:bookcovers` (`covers: {id (the book's id), date, data (a small JPEG, longest side 400px)}`), so they're in **Export backup**, **Restore** (as "Book covers" — tick it with Books), **Undo** and **Delete all data**. Covers picked from Open Library are downloaded there so they show offline, and your photos are shrunk first; each cover adds roughly 20–50 KB to the backup file. (Earlier versions kept covers outside the backup, under `bookcover:<id>`; they're moved into `mod:bookcovers` the first time Books opens.)
 
 ## Time Well Spent module
-Blue. Will count the days and hours spent on what matters (family, friends, workouts…) from your Google Calendar. **Built so far: connecting** (categories, syncing, dashboard and links come next).
+Blue. Will count the days and hours spent on what matters (family, friends, workouts…) from your Google Calendar. **Built so far: connecting, categories and syncing** (the dashboard and links come next).
 - **Setup guide** in the module: create a Google Cloud project, switch on the Google Calendar API, fill in the consent screen (Testing, with yourself as a test user) and create a Web Client ID with this site's address as an authorised origin; then paste the Client ID into the module (never the client secret).
 - **Connect Google Calendar** signs in with Google Identity Services in the browser, **read-only** (`calendar.readonly`), with no server. A sign-in lasts about an hour, then **Reconnect** shows. In Testing mode Google also asks for permission again every 7 days.
-- Once connected it lists your calendars, on screen only. **Disconnect** takes the permission back (when the sign-in has run out it's only forgotten on the phone; remove it in your Google Account's connections).
+- **Categories** (name and colour; starting with Family, Friends, Partner, Workout, Work and Me-time): add, rename, recolour or delete them, and link each to one of your calendars or one event colour. Colours you've used are listed first with how many events have them; both Google's 11 classic colours and the newer custom ones (labels) work. A calendar or colour can be used by one category only.
+- **Syncing**: reads the past 12 months each time you connect, open the module while signed in, or tap **Sync now**, and replaces those months, so changed and deleted events correct themselves (older days stay). If something can't be read, nothing is changed.
+- **How it counts**: an event goes to the category of its colour, otherwise of its calendar. A day counts once per category. All-day events count each day they cover and add no hours; timed events are split at midnight and count once they're over; overlapping events in a category aren't added up twice. Declined invitations, birthdays and working-location entries don't count.
+- **Privacy**: only the date, category and total minutes per day are saved. Titles, descriptions, places and guests aren't asked for (of a guest list, only your own reply, to skip what you declined).
+- **Disconnect** takes the permission back (when the sign-in has run out it's only forgotten on the phone; remove it in your Google Account's connections).
 - Google's sign-in pass is kept only until the app is closed (`sessionStorage`), never in the shared store or backups.
 
-Saved in the shared store under `mod:timewell`: `settings` (`{clientId, connectedAt}`).
+Saved in the shared store under `mod:timewell`: `settings` (`{clientId, connectedAt, syncedAt}`), `categories` (`{id, date, name, color, source: {type: calendar, id, name} | {type: color, hex, name} | null}`), `entries` (`{date, catId, minutes}`, one per category per day).
 
 ## Publish with GitHub Pages
 1. On GitHub, open this repository → **Settings** → **Pages**.
@@ -159,7 +163,7 @@ On iPhone, the home-screen app and Safari keep separate data — use the home-sc
 - `fitness/` – the fitness module: `index.html`, `style.css`, `app.js` (calendar and categories, records, body measurements, recovery), `import.js` (reading screenshots)
 - `books/` – the books module: `index.html`, `style.css`, `app.js` (Open Library search, adding and editing books, covers, finishing and stars, the timeline), `genres.js` (genres, suggestions from Open Library subjects, Tag my books), `insights.js` (the Insights tab)
 - `habits/` – the habits module: `index.html`, `style.css`, `app.js` (the Habits screen: list, calendars, forms), `engine.js` (periods, progress, streaks and "at risk", shared with the home screen), `rules.js` (linked-habit rules that read other modules' data)
-- `timewell/` – the Time Well Spent module: `index.html`, `style.css`, `app.js` (setup guide and connecting), `google.js` (Google sign-in and reading the calendar)
+- `timewell/` – the Time Well Spent module: `index.html`, `style.css`, `app.js` (setup guide, connecting, syncing and categories), `google.js` (Google sign-in and reading the calendar), `count.js` (events into days and minutes)
 - `money/ocr/` – Tesseract.js (Apache 2.0, licences included) for reading screenshots (Money balances and receipts, Fitness imports); loaded only when you pick a screenshot
 - `manifest.json`, `sw.js`, `rojak-icon*`, `rojak-apple-touch-icon.png` – make it installable and work offline (`icon-v2.svg`, `apple-touch-icon-v2.png` are the money tracker's own tab icon)
 
