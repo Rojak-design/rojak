@@ -1,11 +1,11 @@
 /* Time Well Spent: days and hours spent on what matters, from Google Calendar (read-only).
-   So far: connecting, categories and syncing. The dashboard comes next.
+   This file: connecting, categories and syncing; the charts are in dashboard.js.
 
    Saved under 'mod:timewell' (see ../core/store.js):
      settings:   { clientId      your Google Web Client ID (an address for the app, not a password)
                    connectedAt   when you first connected (ISO date-time), or null
                    syncedAt      when events were last read (ISO date-time), or null }
-     categories: [{ id, date (added), name, color, sources }], in the order shown. sources is what it's linked to, any of:
+     categories: [{ id, date (added), name, color, sources, daysOnly (true = never show hours) }], in the order shown. sources is what it's linked to, any of:
                    { type: 'calendar', id ('primary' = your main calendar), name, skipAllDay (true = leave out all-day events) }
                    { type: 'color', hex, name }
      entries:    [{ id: 'date|catId', date (YYYY-MM-DD), catId, minutes }], one per category per day with something
@@ -152,19 +152,17 @@ function renderConnection() {
     el.innerHTML = `<div class="card"><h2>${problem ? '⚠️ Sync problem' : syncing ? '📅 Syncing…' : '✅ Connected'}</h2>
       ${problemHtml}
       <p class="muted small">${syncing ? 'Reading the past 12 months from Google Calendar.' : `${at ? `Last synced ${esc(when(at))}. ` : ''}Signed in until about ${esc(clock(until))}.`}</p>
-      <div class="row"><button class="mini-btn" id="syncBtn" ${busy ? 'disabled' : ''}>Sync now</button>
-      <button class="mini-btn" id="disconnectBtn" ${busy ? 'disabled' : ''}>Disconnect</button></div></div>`;
+      <button class="mini-btn" id="syncBtn" ${busy ? 'disabled' : ''}>Sync now</button></div>`;
   } else {
     const at = state.settings.syncedAt;
     const again = !!state.settings.connectedAt;
     el.innerHTML = `<div class="card"><h2>${again ? '🔄 Sign-in expired' : '📅 Ready to connect'}</h2>
       <p class="muted">${again ? `${at ? `Last synced ${esc(when(at))}. ` : ''}Google sign-ins last about an hour. Tap to get your latest events.` : 'Google will warn that it hasn\'t verified the app. That\'s expected: the app is your own. Tap Continue.'}</p>
       ${problemHtml}
-      <button class="btn" id="connectBtn" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for Google…' : again ? 'Reconnect' : 'Connect Google Calendar'}</button>
-      ${again ? '<button class="link-btn" id="disconnectBtn">Disconnect</button>' : ''}</div>`;
+      <button class="btn" id="connectBtn" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for Google…' : again ? 'Reconnect' : 'Connect Google Calendar'}</button></div>`;
   }
   const on = (sel, fn) => { const b = $(sel); if (b) b.addEventListener('click', fn); };
-  on('#connectBtn', connect); on('#syncBtn', () => run()); on('#disconnectBtn', disconnect);
+  on('#connectBtn', connect); on('#syncBtn', () => run());
 }
 
 /* ---------- Setup guide ---------- */
@@ -172,7 +170,7 @@ const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${t
 function renderSetup() {
   const id = state.settings.clientId, origin = location.origin;
   const wasOpen = $('#setup details') ? $('#setup details').open : !id;
-  $('#setup').innerHTML = `<details class="card" ${wasOpen || editingId ? 'open' : ''}><summary>Google setup guide</summary>
+  $('#setup').innerHTML = `<details class="card" ${wasOpen || editingId ? 'open' : ''}><summary>${state.settings.connectedAt ? 'Google connection' : 'Google setup guide'}</summary>
     <p class="muted small">You only do this once. It's free and needs no card. A computer is easier; on a phone, turn on <strong>Desktop site</strong> in the browser menu. Google sometimes moves or renames buttons.</p>
     <ol class="steps">
       <li><h3>Create a project</h3>
@@ -194,7 +192,9 @@ function renderSetup() {
             <button class="btn">Save Client ID</button></form>
             <p class="muted small">It's saved on this phone and in your Rojak backups. It isn't a password.</p>`}</li>
     </ol>
-    <p class="muted small">New settings can take a few minutes to start working at Google.</p></details>`;
+    <p class="muted small">New settings can take a few minutes to start working at Google.</p>
+    ${state.settings.connectedAt ? '<button class="btn danger" id="disconnectBtn">Disconnect Google Calendar</button>' : ''}</details>`;
+  if ($('#disconnectBtn')) $('#disconnectBtn').addEventListener('click', disconnect);
   $('#copyOrigin').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(origin); toast('Copied'); } catch {
       getSelection().selectAllChildren($('#origin'));
@@ -226,6 +226,9 @@ async function saveClientId(e) {
 
 /* ---------- Categories ---------- */
 const hours = (min) => { const h = min / 60; return `${h && h < 10 ? +h.toFixed(1) : Math.round(h).toLocaleString()} h`; };
+// How Samsung Calendar shows Google's classic colours (it has its own shades).
+const SAMSUNG = { '#7986cb': 'light blue', '#33b679': 'mint green', '#8e24aa': 'purple', '#e67c73': 'pink', '#f6bf26': 'yellow', '#f4511e': 'orange',
+  '#039be5': 'turquoise', '#616161': 'grey', '#3f51b5': 'dark blue', '#0b8043': 'green', '#d50000': 'red' };
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const dot = (color) => `<span class="dot" style="background:${esc(color || 'var(--muted)')}"></span>`;
 const sourceText = (s) => (s.type === 'calendar' ? `Calendar: ${s.name}` : `Colour: ${s.name}`);
@@ -234,14 +237,11 @@ const linksHtml = (c) => (c.sources.length ? c.sources.map((s) => `<span class="
 function renderCategories() {
   const el = $('#categories');
   if (!state.settings.connectedAt && !state.settings.syncedAt) { el.innerHTML = ''; return; }
-  const from = yearAgo(), anyLinked = state.categories.some((c) => c.sources.length);
+  const anyLinked = state.categories.some((c) => c.sources.length);
   el.innerHTML = `<div class="card"><h2>Categories</h2>
-    <p class="muted small">${anyLinked ? 'Totals are for the past 12 months.' : 'Tap a category to link it to calendars or event colours.'}</p>
-    ${state.categories.map((c) => {
-    const list = state.entries.filter((e) => e.catId === c.id && e.date >= from);
-    return `<button class="cat" data-id="${esc(c.id)}">${dot(c.color)}<span class="cat-text"><strong>${esc(c.name)}</strong><span class="muted small">${linksHtml(c)}</span></span>
-      <span class="cat-total">${c.sources.length ? `<strong>${plural(list.length, 'day')}</strong><span class="muted small">${hours(list.reduce((n, e) => n + e.minutes, 0))}</span>` : '<span class="link-word">Link ›</span>'}</span></button>`;
-  }).join('') || '<p class="muted">No categories yet.</p>'}
+    <p class="muted small">${anyLinked ? 'Tap one to change its name, colour or links.' : 'Tap a category to link it to calendars or event colours.'}</p>
+    ${state.categories.map((c) => `<button class="cat" data-id="${esc(c.id)}">${dot(c.color)}<span class="cat-text"><strong>${esc(c.name)}</strong><span class="muted small">${linksHtml(c)}</span></span>
+      <span class="link-word">${c.sources.length ? 'Edit' : 'Link'} ›</span></button>`).join('') || '<p class="muted">No categories yet.</p>'}
     <button class="link-btn" id="addCat">+ Add a category</button></div>`;
   el.querySelectorAll('.cat').forEach((b) => b.addEventListener('click', () => categoryForm(b.dataset.id)));
   $('#addCat').addEventListener('click', () => categoryForm(null));
@@ -287,24 +287,26 @@ function categoryForm(id) {
   const missing = [...now].filter(([v]) => !sources.has(v)); // e.g. a calendar that's gone, or signed out
   for (const [v, s] of missing) sources.set(v, s);
   const option = (value, hex, name, n) => {
-    const user = state.categories.find((c) => c !== ex && c.sources.some((s) => valueOf(s) === value));
+    const others = state.categories.filter((c) => c !== ex && c.sources.some((s) => valueOf(s) === value)).map((c) => c.name);
+    const samsung = SAMSUNG[value.slice(4)];
     // Runna leaves runs that were planned but not done as all-day events, so those are skipped unless you say otherwise.
     const s = sources.get(value), skip = now.has(value) ? !!now.get(value).skipAllDay : /\brunna\b/i.test(name);
     const n2 = all && s.type === 'calendar' ? all.allDay[s.id] || 0 : 0;
-    return `<label class="pick${user ? ' taken' : ''}"><input type="checkbox" name="source" value="${esc(value)}" ${now.has(value) ? 'checked' : ''} ${user ? 'disabled' : ''}>
-      ${dot(hex)}<span class="pick-name">${esc(name)}</span><span class="muted small">${user ? `used by ${esc(user.name)}` : n == null ? '' : plural(n, 'event')}</span></label>${s.type === 'calendar' && !user ? `<label class="pick sub"><input type="checkbox" data-skip="${esc(value)}" ${skip ? 'checked' : ''}><span class="pick-name">Skip all-day events${n2 ? ` (${n2.toLocaleString()})` : ''}</span></label>` : ''}`;
+    return `<label class="pick"><input type="checkbox" name="source" value="${esc(value)}" ${now.has(value) ? 'checked' : ''}>
+      ${dot(hex)}<span class="pick-name">${esc(name)}${samsung ? `<span class="muted small"> · ${samsung} in Samsung</span>` : ''}${others.length ? `<span class="also muted small">Also in ${esc(others.join(', '))}</span>` : ''}</span><span class="muted small">${n == null ? '' : plural(n, 'event')}</span></label>${s.type === 'calendar' ? `<label class="pick sub"><input type="checkbox" data-skip="${esc(value)}" ${skip ? 'checked' : ''}><span class="pick-name">Skip all-day events${n2 ? ` (${n2.toLocaleString()})` : ''}</span></label>` : ''}`;
   };
   const group = (title, list) => (list.length ? `<div class="label-t">${title}</div>${list.map((x) => option(...x)).join('')}` : '');
   openSheet(ex ? 'Edit category' : 'New category', `<form id="catForm">
     <label>Name<input id="cName" maxlength="30" autocomplete="off" value="${esc(ex ? ex.name : '')}"></label>
     <fieldset><legend>Colour in Rojak</legend><div class="swatches">${[...new Set([...COLOURS, color])].map((c, i) => `<label class="swatch"><input type="radio" name="color" value="${esc(c)}" aria-label="Colour ${i + 1}" ${c === color ? 'checked' : ''}><span style="background:${esc(c)}"></span></label>`).join('')}</div></fieldset>
     <fieldset><legend>Counts events from</legend>
-      <p class="muted small">Tick as many as you like. Time that overlaps is only counted once.</p>
+      <p class="muted small">Tick as many as you like. Time that overlaps is only counted once. Categories can share a link, e.g. Running and Workout.</p>
       ${missing.map(([v, s]) => option(v, s.hex, sourceText(s), null)).join('')}
       ${all ? `${group('Calendars', all.calendars)}${group('Colours you\'ve used', all.used)}
         <details ${all.other.some((x) => now.has(x[0])) ? 'open' : ''}><summary class="more">Other event colours</summary>${all.other.map((x) => option(...x)).join('')}</details>
         <p class="muted small">Numbers are for the past 12 months. If an event's colour is linked to one category and its calendar to another, the colour wins. Events you never coloured only count through their calendar.</p>`
     : '<p class="muted small">Reconnect Google Calendar to choose from your calendars and colours.</p>'}</fieldset>
+    <label class="pick"><input type="checkbox" id="cDays" ${ex && ex.daysOnly ? 'checked' : ''}><span class="pick-name">Only count days<span class="also muted small">Hides the hours for this category</span></span></label>
     <p class="problem hidden" id="catProblem" role="alert"></p>
     <button class="btn">Save</button>
     ${ex ? '<button type="button" class="btn danger" id="catDel">Delete category</button>' : ''}</form>`);
@@ -321,7 +323,7 @@ function categoryForm(id) {
     });
     const changed = JSON.stringify(picked) !== JSON.stringify(ex ? ex.sources : []);
     const cat = ex || { id: uid(), date: today() };
-    Object.assign(cat, { name, color: $('#catForm input[name=color]:checked').value, sources: picked });
+    Object.assign(cat, { name, color: $('#catForm input[name=color]:checked').value, sources: picked, daysOnly: $('#cDays').checked });
     if (!ex) state.categories.push(cat);
     if (!picked.length) state.entries = state.entries.filter((x) => x.catId !== cat.id);
     if (changed) await recount(); else await save();
@@ -347,7 +349,7 @@ function categoryForm(id) {
   });
 }
 
-function render() { renderConnection(); renderCategories(); renderSetup(); }
+function render() { renderConnection(); Dashboard.render(); renderCategories(); renderSetup(); }
 
 /* ---------- Start ---------- */
 async function init() {
@@ -357,6 +359,7 @@ async function init() {
     return;
   }
   const id = state.settings.clientId;
+  Dashboard.start();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(() => {});
   render();
   if (Google.active(id)) run();
@@ -374,6 +377,6 @@ if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
 // Coming back to the app syncs again if it's been a few minutes, or shows Reconnect if the sign-in ran out.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || busy || !state || !state.settings.clientId || !$('#sheet').classList.contains('hidden')) return;
-  if (Google.active(state.settings.clientId) && Date.now() - readAt > 5 * 60000) run(); else renderConnection();
+  if (Google.active(state.settings.clientId) && Date.now() - readAt > 5 * 60000) run(); else { renderConnection(); Dashboard.render(); }
 });
 init();

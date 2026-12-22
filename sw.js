@@ -2,7 +2,7 @@
 // When you change any app file, bump this version number AND the ?v= numbers in index.html, money/index.html,
 // fitness/index.html, habits/index.html, books/index.html and timewell/index.html
 // so phones get the update with all files matching.
-const VERSION = 122;
+const VERSION = 123;
 const CACHE = 'rojak-v' + VERSION;
 const FILES = [
   './',
@@ -43,6 +43,7 @@ const FILES = [
   './timewell/style.css?v=' + VERSION,
   './timewell/google.js?v=' + VERSION,
   './timewell/count.js?v=' + VERSION,
+  './timewell/dashboard.js?v=' + VERSION,
   './timewell/app.js?v=' + VERSION,
   './manifest.json',
   './rojak-icon.svg',
