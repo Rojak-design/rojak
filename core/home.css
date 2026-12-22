@@ -119,6 +119,9 @@ main { padding: 0 16px; max-width: 640px; margin: 0 auto; }
 .stat.wide { grid-column: 1 / -1; }
 
 /* Habits card: violet, like the Habits module */
+.module-card.timewell { --accent: #1d4ed8; }
+@media (prefers-color-scheme: dark) { .module-card.timewell { --accent: #8fb1ff; } }
+.module-card.timewell .open { color: var(--accent); }
 .module-card.habits { --accent: #6d28d9; --accent-soft: #ede7fb; --risk: #b91c1c; }
 @media (prefers-color-scheme: dark) { .module-card.habits { --accent: #a78bfa; --accent-soft: #2c2142; --risk: #f87171; } }
 .module-card.habits .open { color: var(--accent); }

@@ -1,8 +1,8 @@
-// Service worker: lets Rojak (home screen, money tracker, fitness, habits and books) open with no internet connection.
+// Service worker: lets Rojak (home screen, money tracker, fitness, habits, books and time well spent) open with no internet connection.
 // When you change any app file, bump this version number AND the ?v= numbers in index.html, money/index.html,
-// fitness/index.html, habits/index.html and books/index.html
+// fitness/index.html, habits/index.html, books/index.html and timewell/index.html
 // so phones get the update with all files matching.
-const VERSION = 119;
+const VERSION = 120;
 const CACHE = 'rojak-v' + VERSION;
 const FILES = [
   './',
@@ -38,6 +38,11 @@ const FILES = [
   './books/genres.js?v=' + VERSION,
   './books/insights.js?v=' + VERSION,
   './books/app.js?v=' + VERSION,
+  './timewell/',
+  './timewell/index.html',
+  './timewell/style.css?v=' + VERSION,
+  './timewell/google.js?v=' + VERSION,
+  './timewell/app.js?v=' + VERSION,
   './manifest.json',
   './rojak-icon.svg',
   './rojak-icon-192.png',

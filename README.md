@@ -1,6 +1,6 @@
 # Rojak
 
-Rojak is a home screen that links to separate mini apps (modules): Money, Fitness, Habits and Books so far. It runs in your phone's browser and can be
+Rojak is a home screen that links to separate mini apps (modules): Money, Fitness, Habits, Books and Time Well Spent (being built) so far. It runs in your phone's browser and can be
 installed on your home screen. Plain HTML, CSS and JavaScript — no build step. **All data stays on your phone.**
 
 ## Home screen
@@ -10,7 +10,8 @@ installed on your home screen. Plain HTML, CSS and JavaScript — no build step.
 - **Fitness** card: this week's sessions by category, your latest record (a new best lift or fastest run) and your latest recovery score. Tap it to open Fitness.
 - **Habits** card: **Today** — daily habits done today (and which are still to do); **At risk** — weekly and monthly habits that may not make it this week, month or pay cycle, with up to 4 listed (red when they can't any more): counts where what's still needed is about as many days as are left, limits already over or at 90% / on pace to go over, savings below the target, and loan payments still due in the last week of the month. Tap it to open Habits.
 - **Books** card: a wooden bookshelf. The books you're reading stand on it first (with a red bookmark), then the books you've finished this year, newest first. It fills in reading order, like a real shelf: the bottom row first, and from the 6th book a second row appears above it. In each row the newest book is on the left, so each new book goes to the left of the one before, and once the bottom row is full your current read is top-left. It holds the 10 most recent; each row keeps the bigger covers until it's full, then its 5 books shrink just enough to fill the shelf's width; older books show as a small "+2"… badge on the corner of the last book in the bottom row. It says "Empty shelf — tap to pick your next read" when you aren't reading anything and haven't finished a book this year. Underneath: **X books this month** and **Y books this year** (books finished, by finish date). Tap it to open Books.
-- **Music, Scheduler**: placeholders for modules to be built later.
+- **Time Well Spent** card: opens the module (a summary comes later).
+- **Music**: placeholder for a module to be built later.
 - **Memories** (not a module — a photo collage near the bottom): one day at a time as a scrapbook grid (some photos bigger than others), with the date at the top (e.g. "Sun 15 Nov"). Swipe left / right or tap ‹ › to move between days (it starts on today and doesn't go past it); tap the date to jump to any day, and **Back to today** returns. **+** lets you **choose photos** (several at once) or **take a photo**. Each photo goes on the day it was taken: from the date stored in the photo (camera photos; JPEG, HEIC, WebP, PNG), otherwise from a date in the file name (WhatsApp `IMG-20261213-WA0057`, Telegram / Samsung `IMG_20261215_123620`, `Screenshot_…`, Pixel `PXL_…`), otherwise from when the file was saved on the phone (if clearly before it was picked); photos with none of these go on the day you're looking at. The full-screen view says where each date came from, and **Move to another day** moves a photo (e.g. a Telegram photo saved days after it was taken). Photos are shrunk before saving (longest side 1600px, plus a small preview for the collage) and turned the right way up. Tap a photo to see it full screen (swipe or ‹ › through the day's photos) and to delete it. Saved in the same on-phone database (IndexedDB) under `photo:<id>` and `photos:index` (each with its date, time taken and when it was added) — kept apart from the modules' data, so they're not in the main backup or its restore / undo, and **Delete all data** leaves them.
 - **Backup** (for the whole app, every module at once):
   - **Export backup**: one file with everything in Rojak (Money, Fitness…). Screenshots are never included, so the file stays small.
@@ -121,6 +122,15 @@ Wood-brown, to suit the bookshelf.
 
 Saved in the shared store under `mod:books`, every entry with a date: `books` (`{title, author, status: want|reading|finished, start, finish, rating (1–5 or null), notes, genres (genre ids, 1–3; missing on books not tagged yet), date (the day it was added), olKey, coverId (Open Library), hasCover}`), `genres` (`{id, name}`, in the order shown). Cover pictures are saved as a module of their own, `mod:bookcovers` (`covers: {id (the book's id), date, data (a small JPEG, longest side 400px)}`), so they're in **Export backup**, **Restore** (as "Book covers" — tick it with Books), **Undo** and **Delete all data**. Covers picked from Open Library are downloaded there so they show offline, and your photos are shrunk first; each cover adds roughly 20–50 KB to the backup file. (Earlier versions kept covers outside the backup, under `bookcover:<id>`; they're moved into `mod:bookcovers` the first time Books opens.)
 
+## Time Well Spent module
+Blue. Will count the days and hours spent on what matters (family, friends, workouts…) from your Google Calendar. **Built so far: connecting** (categories, syncing, dashboard and links come next).
+- **Setup guide** in the module: create a Google Cloud project, switch on the Google Calendar API, fill in the consent screen (Testing, with yourself as a test user) and create a Web Client ID with this site's address as an authorised origin; then paste the Client ID into the module (never the client secret).
+- **Connect Google Calendar** signs in with Google Identity Services in the browser, **read-only** (`calendar.readonly`), with no server. A sign-in lasts about an hour, then **Reconnect** shows. In Testing mode Google also asks for permission again every 7 days.
+- Once connected it lists your calendars, on screen only. **Disconnect** takes the permission back (when the sign-in has run out it's only forgotten on the phone; remove it in your Google Account's connections).
+- Google's sign-in pass is kept only until the app is closed (`sessionStorage`), never in the shared store or backups.
+
+Saved in the shared store under `mod:timewell`: `settings` (`{clientId, connectedAt}`).
+
 ## Publish with GitHub Pages
 1. On GitHub, open this repository → **Settings** → **Pages**.
 2. Under **Build and deployment**, set Source to **Deploy from a branch**.
@@ -149,7 +159,8 @@ On iPhone, the home-screen app and Safari keep separate data — use the home-sc
 - `fitness/` – the fitness module: `index.html`, `style.css`, `app.js` (calendar and categories, records, body measurements, recovery), `import.js` (reading screenshots)
 - `books/` – the books module: `index.html`, `style.css`, `app.js` (Open Library search, adding and editing books, covers, finishing and stars, the timeline), `genres.js` (genres, suggestions from Open Library subjects, Tag my books), `insights.js` (the Insights tab)
 - `habits/` – the habits module: `index.html`, `style.css`, `app.js` (the Habits screen: list, calendars, forms), `engine.js` (periods, progress, streaks and "at risk", shared with the home screen), `rules.js` (linked-habit rules that read other modules' data)
+- `timewell/` – the Time Well Spent module: `index.html`, `style.css`, `app.js` (setup guide and connecting), `google.js` (Google sign-in and reading the calendar)
 - `money/ocr/` – Tesseract.js (Apache 2.0, licences included) for reading screenshots (Money balances and receipts, Fitness imports); loaded only when you pick a screenshot
 - `manifest.json`, `sw.js`, `rojak-icon*`, `rojak-apple-touch-icon.png` – make it installable and work offline (`icon-v2.svg`, `apple-touch-icon-v2.png` are the money tracker's own tab icon)
 
-When you change any file, bump `VERSION` in `sw.js` and the matching `?v=` numbers in `index.html`, `money/index.html`, `fitness/index.html`, `habits/index.html` and `books/index.html` (keep them all the same) so phones pick up the update with all files matching.
+When you change any file, bump `VERSION` in `sw.js` and the matching `?v=` numbers in `index.html`, `money/index.html`, `fitness/index.html`, `habits/index.html`, `books/index.html` and `timewell/index.html` (keep them all the same) so phones pick up the update with all files matching.
