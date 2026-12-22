@@ -75,18 +75,59 @@ const Google = (() => {
     throw fail('google_' + res.status);
   }
 
-  // Your calendars: names and colours, for showing on screen (not saved).
-  async function calendars() {
+  // Every page of a list.
+  async function getAll(path, params) {
     const out = [];
     let pageToken = '';
     do {
-      const params = { maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,backgroundColor,primary)' };
-      if (pageToken) params.pageToken = pageToken;
-      const page = await get('users/me/calendarList', params);
-      for (const c of page.items || []) out.push({ id: c.id, name: c.summaryOverride || c.summary || 'Calendar', color: c.backgroundColor || '', primary: !!c.primary });
+      const page = await get(path, pageToken ? { ...params, pageToken } : params);
+      out.push(...(page.items || []));
       pageToken = page.nextPageToken || '';
     } while (pageToken);
-    return out.sort((a, b) => b.primary - a.primary || a.name.localeCompare(b.name));
+    return out;
+  }
+
+  // Your calendars. The main one is called 'primary', so its real id (your email address) never has to be saved.
+  // `own`: you can add events to it, so the colours on its events are yours.
+  async function calendars() {
+    const items = await getAll('users/me/calendarList', { maxResults: '250', minAccessRole: 'reader',
+      fields: 'nextPageToken,items(id,summary,summaryOverride,backgroundColor,primary,accessRole)' });
+    return items.map((c) => ({ id: c.primary ? 'primary' : c.id, name: c.primary ? 'Main calendar' : c.summaryOverride || c.summary || 'Calendar',
+      color: hexOf(c.backgroundColor), own: c.accessRole === 'owner' || c.accessRole === 'writer' }))
+      .sort((x, y) => (y.id === 'primary') - (x.id === 'primary') || x.name.localeCompare(y.name));
+  }
+
+  // Google's 11 classic event colours, by colorId. Since June 2026 events can instead carry a label
+  // (eventLabelId) whose colour is kept on the calendar; both are turned into a plain colour code here.
+  const CLASSIC = { 1: ['Lavender', '#7986cb'], 2: ['Sage', '#33b679'], 3: ['Grape', '#8e24aa'], 4: ['Flamingo', '#e67c73'], 5: ['Banana', '#f6bf26'],
+    6: ['Tangerine', '#f4511e'], 7: ['Peacock', '#039be5'], 8: ['Graphite', '#616161'], 9: ['Blueberry', '#3f51b5'], 10: ['Basil', '#0b8043'], 11: ['Tomato', '#d50000'] };
+  const hexOf = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '');
+
+  // A calendar's events from `from` until now, as { cal, hex, allDay, start, end } plus the names of its colour
+  // labels. Titles, descriptions, places and guests are never asked for (`fields`); of the guest list only your
+  // own reply is, to leave out invitations you declined.
+  async function events(cal, from) {
+    const items = await getAll(`calendars/${encodeURIComponent(cal.id)}/events`, { singleEvents: 'true', maxResults: '2500', maxAttendees: '1',
+      timeMin: from.toISOString(), timeMax: new Date().toISOString(),
+      fields: 'nextPageToken,items(status,eventType,start,end,colorId,eventLabelId,attendees(self,responseStatus))' });
+    const labels = {}, names = {};
+    if (cal.own && items.some((e) => e.eventLabelId)) {
+      const c = await get(`calendars/${encodeURIComponent(cal.id)}`, { fields: 'labelProperties' });
+      for (const l of (c.labelProperties && c.labelProperties.eventLabels) || []) {
+        const hex = hexOf(l.backgroundColor);
+        if (hex) { labels[l.id] = hex; if (l.name) names[hex] = l.name; }
+      }
+    }
+    const list = [];
+    for (const e of items) {
+      if (e.status === 'cancelled' || !e.start || !e.end) continue;
+      if (e.eventType === 'workingLocation' || e.eventType === 'birthday') continue; // not time you spent
+      if ((e.attendees || []).some((x) => x.self && x.responseStatus === 'declined')) continue;
+      const allDay = !!e.start.date;
+      list.push({ cal: cal.id, hex: cal.own ? labels[e.eventLabelId] || (CLASSIC[e.colorId] || [])[1] || '' : '', allDay,
+        start: e.start.date || e.start.dateTime, end: e.end.date || e.end.dateTime });
+    }
+    return { list, names };
   }
 
   // Takes back the permission at Google (needs a working pass) and forgets the pass here.
@@ -104,5 +145,5 @@ const Google = (() => {
     } catch { return false; }
   }
 
-  return { loadLibrary, signIn, active, activeUntil, calendars, disconnect };
+  return { loadLibrary, signIn, active, activeUntil, calendars, events, disconnect, CLASSIC };
 })();
