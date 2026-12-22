@@ -20,9 +20,9 @@
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const COLOURS = ['#e34948', '#eb6834', '#eda100', '#7a9a01', '#1a9e75', '#0e9fb5', '#2a78d6', '#4a4fc4', '#8b5bd6', '#d6539b', '#8a5a3c', '#6b7785'];
-const STARTERS = [['family', 'Family', '#e34948'], ['friends', 'Friends', '#eda100'], ['partner', 'Partner', '#d6539b'],
-  ['workout', 'Workout', '#1a9e75'], ['work', 'Work', '#2a78d6'], ['metime', 'Me-time', '#8b5bd6']];
+const COLOURS = TimeWell.PALETTE;
+const STARTERS = [['family', 'Family', '#f58c8c'], ['friends', 'Friends', '#ffd561'], ['partner', 'Partner', '#f8a3c4'],
+  ['workout', 'Workout', '#a2d873'], ['work', 'Work', '#7ba0ec'], ['metime', 'Me-time', '#c4a5fa']];
 const today = () => Count.iso(new Date());
 const yearAgo = () => { const d = new Date(); return Count.iso(new Date(d.getFullYear() - 1, d.getMonth(), d.getDate())); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -298,9 +298,13 @@ function categoryForm(id) {
       ${dot(hex)}<span class="pick-name">${esc(name)}${samsung ? `<span class="muted small"> · ${samsung} in Samsung</span>` : ''}${others.length ? `<span class="also muted small">Also in ${esc(others.join(', '))}</span>` : ''}</span><span class="muted small">${n == null ? '' : plural(n, 'event')}</span></label>${s.type === 'calendar' ? `<label class="pick sub"><input type="checkbox" data-skip="${esc(value)}" ${skip ? 'checked' : ''}><span class="pick-name">Skip all-day events${n2 ? ` (${n2.toLocaleString()})` : ''}</span></label>` : ''}`;
   };
   const group = (title, list) => (list.length ? `<div class="label-t">${title}</div>${list.map((x) => option(...x)).join('')}` : '');
+  const swatches = (title, list) => `<div class="label-t">${title}</div><div class="swatches">${list.map(([name, c]) => {
+    const users = state.categories.filter((x) => x !== ex && x.color === c).map((x) => x.name);
+    return `<label class="swatch"><input type="radio" name="color" value="${esc(c)}" aria-label="${esc(name + (users.length ? `, used by ${users.join(', ')}` : ''))}" ${c === color ? 'checked' : ''}><span style="background:${esc(c)}">${users.length ? '•' : ''}</span></label>`;
+  }).join('')}</div>`;
   openSheet(ex ? 'Edit category' : 'New category', `<form id="catForm">
     <label>Name<input id="cName" maxlength="30" autocomplete="off" value="${esc(ex ? ex.name : '')}"></label>
-    <fieldset><legend>Colour in Rojak</legend><div class="swatches">${[...new Set([...COLOURS, color])].map((c, i) => `<label class="swatch"><input type="radio" name="color" value="${esc(c)}" aria-label="Colour ${i + 1}" ${c === color ? 'checked' : ''}><span style="background:${esc(c)}"></span></label>`).join('')}</div></fieldset>
+    <fieldset><legend>Colour in Rojak</legend><p class="muted small">A dot means another category uses it.</p>${swatches('Like Samsung Calendar', TimeWell.SAMSUNG)}${swatches('More colours', COLOURS.includes(color) ? TimeWell.MORE : [...TimeWell.MORE, ['Current colour', color]])}</fieldset>
     <fieldset><legend>Counts events from</legend>
       <p class="muted small">Tick as many as you like. Time that overlaps is only counted once. Categories can share a link, e.g. Running and Workout.</p>
       ${group('In Rojak', [['fitness', '#c2410c', 'Fitness sessions', null]])}
