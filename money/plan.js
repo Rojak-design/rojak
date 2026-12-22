@@ -194,6 +194,8 @@ function bindAccFilter(id, filter, set) {
 // "UOB, UOB CC" — the accounts a filter picks.
 const accFilterNames = (filter) => filter.map((id) => esc(accountName(id))).join(', ');
 function recMatchesAcc(r) {
+  // With no filter every payment shows, also one with no account set (or a deleted account).
+  if (!recAccFilter.length) return true;
   return [r.accountId, r.type === 'transfer' ? r.toAccountId : null].filter(Boolean).some((id) => accMatches(recAccFilter, id));
 }
 // Runs fn with only the chosen accounts' data in `state` (accounts, their transactions and recurring payments).
@@ -227,7 +229,7 @@ function renderRecurring() {
   const active = list.filter((r) => !recurringSummary(r).finished);
   const done = list.filter((r) => recurringSummary(r).finished);
   // Which account a payment uses (shown when the list isn't narrowed to one account).
-  const accTag = (r) => (r.type === 'transfer' || !accountById(r.accountId) ? ''
+  const accTag = (r) => (r.type === 'transfer' ? '' : !accountById(r.accountId) ? 'No account'
     : `${isCard(r.accountId) ? '💳 ' : ''}${esc(accountName(r.accountId))}`);
   const showAcc = recAccFilter.length !== 1;
   const perMonth = (type) => active.filter((r) => r.type === type).reduce((s, r) => s + monthlyEquivalent(r), 0);
