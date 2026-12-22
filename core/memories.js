@@ -120,11 +120,14 @@ const Memories = (() => {
   function addMenu() {
     openSheet(`<div class="mem-menu">
         <button type="button" class="btn" id="memPick">🖼️ Choose photos</button>
+        <button type="button" class="btn secondary" id="memDocsBtn">📁 Choose from Files</button>
         <button type="button" class="btn secondary" id="memCam">📷 Take a photo</button>
+        <p class="muted small"><strong>Photos from Telegram or WhatsApp?</strong> Use Choose from Files (e.g. Pictures › Telegram) to keep their dates: the photo picker renames them, which hides the date in their name.</p>
         <p class="muted small">Each photo goes on the day it was taken. Photos without a date go on ${label(day)}.</p>
       </div>`, 'Add photos');
     $m('#memPick').addEventListener('click', () => { closeSheet(); $m('#memFiles').click(); });
     $m('#memCam').addEventListener('click', () => { closeSheet(); $m('#memCamera').click(); });
+    $m('#memDocsBtn').addEventListener('click', () => { closeSheet(); $m('#memDocs').click(); });
   }
   async function addFiles(input) {
     const files = [...input.files];
@@ -250,6 +253,7 @@ const Memories = (() => {
     if (window.ResizeObserver) new ResizeObserver(() => { if ($m('#memGrid').clientWidth !== laidOutFor) arrange(); }).observe($m('#memGrid'));
     $m('#memFiles').addEventListener('change', (e) => addFiles(e.target));
     $m('#memCamera').addEventListener('change', (e) => addFiles(e.target));
+    $m('#memDocs').addEventListener('change', (e) => addFiles(e.target));
     // Full screen
     $m('#memViewClose').addEventListener('click', closeView);
     $m('#memViewDel').addEventListener('click', deleteShown);
