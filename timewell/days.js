@@ -66,5 +66,46 @@ const TimeWell = (() => {
   // The categories worth showing: linked to something, or with days counted.
   const active = (data, list) => data.categories.filter((c) => c.sources.length || list.some((d) => d.catId === c.id));
 
-  return { SAMSUNG, MORE, PALETTE, prepare, days, active, today };
+  /* ----- The donut: how the counted days split between categories (dashboard and home card) ----- */
+  const keyOf = (s) => (s.type === 'color' ? 'c' + s.hex : s.type === 'calendar' ? 'k' + s.id : s.type);
+  // The category that already holds everything this one counts (Running, when Workout counts Runna and more).
+  function insideOf(c, cats) {
+    const mine = c.sources.map(keyOf);
+    return mine.length ? cats.find((o) => o !== c && o.sources.length > mine.length && mine.every((k) => o.sources.some((s) => keyOf(s) === k))) || null : null;
+  }
+  // Slices have to add up to one whole, so a category inside another is left out unless you chose otherwise.
+  const leftOut = (c, cats) => (typeof c.noDonut === 'boolean' ? c.noDonut : !!insideOf(c, cats));
+  // { rows: [{ c, days, minutes, pct }] (most first, none empty), total, out: [categories left out] }
+  function split(data, list, from, to) {
+    const cats = active(data, list), rows = [], out = [];
+    for (const c of cats) {
+      const mine = list.filter((d) => d.catId === c.id && d.date >= from && d.date <= to);
+      if (!mine.length) continue;
+      if (leftOut(c, data.categories)) out.push(c);
+      else rows.push({ c, days: mine.length, minutes: mine.reduce((n, d) => n + d.minutes, 0) });
+    }
+    rows.sort((a, b) => b.days - a.days || b.minutes - a.minutes);
+    const total = rows.reduce((n, r) => n + r.days, 0);
+    // Whole percentages that add up to 100: rounded down, then the biggest remainders get the rest.
+    for (const r of rows) { r.exact = (r.days / total) * 100; r.pct = Math.floor(r.exact); }
+    let rest = 100 - rows.reduce((n, r) => n + r.pct, 0);
+    for (const r of [...rows].sort((a, b) => (b.exact - b.pct) - (a.exact - a.pct))) if (rest-- > 0) r.pct++;
+    return { rows, total, out };
+  }
+  const attr = (s) => String(s).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+  function donut({ rows, total }) {
+    let at = 0;
+    const gap = rows.length > 1 ? 0.8 : 0;
+    const ring = (stroke, rest = '') => `<circle cx="50" cy="50" r="40" fill="none" stroke="${attr(stroke)}" stroke-width="17" pathLength="100" ${rest}/>`;
+    const slices = rows.map((r) => {
+      const len = Math.max(0.4, r.exact - gap);
+      const s = ring(r.c.color, `class="slice" data-slice="${attr(r.c.id)}" stroke-dasharray="${len.toFixed(3)} ${(100 - len).toFixed(3)}" stroke-dashoffset="${(-at).toFixed(3)}" transform="rotate(-90 50 50)"`);
+      at += r.exact;
+      return s;
+    }).join('');
+    const label = rows.length ? rows.map((r) => `${r.c.name} ${r.days} ${r.days === 1 ? 'day' : 'days'}, ${r.pct}%`).join('; ') : 'Nothing counted yet';
+    return `<svg class="donut" viewBox="0 0 100 100" role="img" aria-label="${attr(label)}">${slices || ring('rgba(128,128,128,.25)')}<text x="50" y="52" text-anchor="middle" class="donut-num">${total}</text><text x="50" y="64" text-anchor="middle" class="donut-word">${total === 1 ? 'day' : 'days'}</text></svg>`;
+  }
+
+  return { insideOf, leftOut, split, donut, SAMSUNG, MORE, PALETTE, prepare, days, active, today };
 })();

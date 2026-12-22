@@ -139,10 +139,12 @@ function renderTimeWell(data, fitness) {
     return;
   }
   const month = today().slice(0, 7);
-  const rows = cats.map((c) => ({ c, n: list.filter((d) => d.catId === c.id && d.date.startsWith(month)).length })).sort((a, b) => b.n - a.n);
+  const rows = cats.map((c) => ({ c, n: list.filter((d) => d.catId === c.id && d.date.startsWith(month)).length })).filter((r) => r.n).sort((a, b) => b.n - a.n);
+  const split = TimeWell.split(data, list, month + '-01', today());
   const at = data.settings.syncedAt;
   el.innerHTML = `<div class="muted small">Days this month</div>
-    <div class="tw-list">${rows.map((r) => `<div><i style="background:${esc(r.c.color)}"></i><span>${esc(r.c.name)}</span><strong>${r.n}</strong></div>`).join('')}</div>
+    <div class="tw-row">${TimeWell.donut(split)}<div class="tw-list">${rows.map((r) => `<div><i style="background:${esc(r.c.color)}"></i><span>${esc(r.c.name)}</span><strong>${r.n}</strong></div>`).join('') || '<div class="muted small">Nothing counted yet.</div>'}</div></div>
+    ${split.out.length ? `<div class="muted small">${esc(split.out.map((c) => c.name).join(' and '))} ${split.out.length === 1 ? "isn't" : "aren't"} in the donut.</div>` : ''}
     ${at ? `<div class="muted small">Calendar synced ${esc(dayLabel(isoDay(new Date(at))).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase()))}</div>` : ''}`;
 }
 

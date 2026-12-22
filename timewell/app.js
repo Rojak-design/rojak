@@ -5,7 +5,8 @@
      settings:   { clientId      your Google Web Client ID (an address for the app, not a password)
                    connectedAt   when you first connected (ISO date-time), or null
                    syncedAt      when events were last read (ISO date-time), or null }
-     categories: [{ id, date (added), name, color, sources, daysOnly (true = never show hours) }], in the order shown. sources is what it's linked to, any of:
+     categories: [{ id, date (added), name, color, sources, daysOnly (true = never show hours),
+                   noDonut (left out of the donut; missing = only when another category already holds all its days) }], in the order shown. sources is what it's linked to, any of:
                    { type: 'calendar', id ('primary' = your main calendar), name, skipAllDay (true = leave out all-day events) }
                    { type: 'color', hex, name }
                    { type: 'fitness', name }: days with a session in the Fitness module (read from there, see days.js)
@@ -315,9 +316,12 @@ function categoryForm(id) {
         <p class="muted small">Numbers are for the past 12 months. If an event's colour is linked to one category and its calendar to another, the colour wins. Events you never coloured only count through their calendar.</p>`
     : '<p class="muted small">Reconnect Google Calendar to choose from your calendars and colours.</p>'}</fieldset>
     <label class="pick"><input type="checkbox" id="cDays" ${ex && ex.daysOnly ? 'checked' : ''}><span class="pick-name">Only count days<span class="also muted small">Hides the hours for this category</span></span></label>
+    <label class="pick"><input type="checkbox" id="cDonut" ${ex && TimeWell.leftOut(ex, state.categories) ? 'checked' : ''}><span class="pick-name">Leave out of donut<span class="also muted small">For a category that's part of another, e.g. Running in Workout</span></span></label>
     <p class="problem hidden" id="catProblem" role="alert"></p>
     <button class="btn">Save</button>
     ${ex ? '<button type="button" class="btn danger" id="catDel">Delete category</button>' : ''}</form>`);
+  let donutTouched = false; // untouched, Rojak works it out from the links
+  $('#cDonut').addEventListener('change', () => { donutTouched = true; });
   $('#catForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#cName').value.trim();
@@ -332,6 +336,7 @@ function categoryForm(id) {
     const changed = JSON.stringify(picked) !== JSON.stringify(ex ? ex.sources : []);
     const cat = ex || { id: uid(), date: today() };
     Object.assign(cat, { name, color: $('#catForm input[name=color]:checked').value, sources: picked, daysOnly: $('#cDays').checked });
+    if (donutTouched) cat.noDonut = $('#cDonut').checked;
     if (!ex) state.categories.push(cat);
     if (!picked.some((s) => s.type !== 'fitness')) state.entries = state.entries.filter((x) => x.catId !== cat.id);
     if (changed) await recount(); else await save();
