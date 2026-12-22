@@ -5,8 +5,9 @@
      settings:   { clientId      your Google Web Client ID (an address for the app, not a password)
                    connectedAt   when you first connected (ISO date-time), or null
                    syncedAt      when events were last read (ISO date-time), or null }
-     categories: [{ id, date (added), name, color, source }], in the order shown. source is what it's linked to:
-                   { type: 'calendar', id ('primary' = your main calendar), name }, { type: 'color', hex, name } or null
+     categories: [{ id, date (added), name, color, sources }], in the order shown. sources is what it's linked to, any of:
+                   { type: 'calendar', id ('primary' = your main calendar), name, skipAllDay (true = leave out all-day events) }
+                   { type: 'color', hex, name }
      entries:    [{ id: 'date|catId', date (YYYY-MM-DD), catId, minutes }], one per category per day with something
                    in it (minutes is 0 for a day with only all-day events). Worked out by count.js.
    Nothing else about events is ever saved, and titles, places and guests aren't even read. Each sync replaces the
@@ -37,8 +38,10 @@ let expiryTimer;
 async function load() {
   const saved = (await Rojak.load('timewell')) || {};
   state = Object.assign({}, saved, { settings: Object.assign({ clientId: '', connectedAt: null, syncedAt: null }, saved.settings),
-    categories: Array.isArray(saved.categories) ? saved.categories : STARTERS.map(([id, name, color]) => ({ id, date: today(), name, color, source: null })),
+    categories: Array.isArray(saved.categories) ? saved.categories : STARTERS.map(([id, name, color]) => ({ id, date: today(), name, color, sources: [] })),
     entries: Array.isArray(saved.entries) ? saved.entries : [] });
+  // Before v122 a category had one link, `source` (also in older backups).
+  for (const c of state.categories) { if (!Array.isArray(c.sources)) c.sources = c.source ? [c.source] : []; delete c.source; }
 }
 const save = () => Rojak.save('timewell', state);
 
@@ -64,13 +67,15 @@ const PROBLEMS = {
 const explain = (err) => (err.code in PROBLEMS ? PROBLEMS[err.code] : `Something went wrong with Google (${err.code || err.message}). Please try again.`);
 
 /* ---------- Connecting and syncing ---------- */
+const usesCalendar = (c, id) => c.sources.some((s) => s.type === 'calendar' && s.id === id);
+const lostCalendar = (c, calendars) => c.sources.some((s) => s.type === 'calendar' && !calendars.some((x) => x.id === s.id));
 // Reads the past 12 months from Google, then counts them. Nothing is saved unless everything needed was read.
 async function sync() {
   try {
     const from = yearAgo(), start = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
     const calendars = await Google.calendars();
     const events = [], names = {}, queue = [...calendars];
-    const linked = (id) => state.categories.some((c) => c.source && c.source.type === 'calendar' && c.source.id === id);
+    const linked = (id) => state.categories.some((c) => usesCalendar(c, id));
     await Promise.all([1, 2, 3, 4].map(async () => { // four calendars at a time
       for (let cal = queue.shift(); cal; cal = queue.shift()) {
         try {
@@ -89,16 +94,18 @@ async function sync() {
     state.settings.syncedAt = new Date().toISOString();
     if (!state.settings.connectedAt) state.settings.connectedAt = state.settings.syncedAt;
     await recount();
-    const gone = state.categories.filter((c) => c.source && c.source.type === 'calendar' && !calendars.some((x) => x.id === c.source.id));
-    problem = gone.length ? `The calendar linked to ${gone.map((c) => c.name).join(' and ')} wasn't found. Tap the category to link another one.` : '';
+    const gone = state.categories.filter((c) => lostCalendar(c, calendars));
+    problem = gone.length ? `A calendar linked to ${gone.map((c) => c.name).join(' and ')} wasn't found. Tap the category to change its links.` : '';
   } catch (err) { console.error(err); problem = explain(err); }
 }
 // Works out the entries again from what was read (also after a category is linked differently).
 async function recount() {
   if (read) {
-    // A category whose calendar has gone keeps what it had.
-    const kept = new Set(state.categories.filter((c) => c.source && c.source.type === 'calendar' && !read.calendars.some((x) => x.id === c.source.id)).map((c) => c.id));
-    state.entries = state.entries.filter((e) => e.date < read.from || kept.has(e.catId)).concat(Count.tally(read.events, state.categories, read.from));
+    // A category with a calendar that has gone keeps what it had (the bigger number, for days that are counted again).
+    const kept = new Set(state.categories.filter((c) => lostCalendar(c, read.calendars)).map((c) => c.id));
+    const days = new Map(state.entries.filter((e) => e.date < read.from || kept.has(e.catId)).map((e) => [e.id, e]));
+    for (const e of Count.tally(read.events, state.categories, read.from)) if (!days.has(e.id) || days.get(e.id).minutes < e.minutes) days.set(e.id, e);
+    state.entries = [...days.values()].sort((a, b) => a.id.localeCompare(b.id));
   }
   await save();
 }
@@ -221,18 +228,19 @@ async function saveClientId(e) {
 const hours = (min) => { const h = min / 60; return `${h && h < 10 ? +h.toFixed(1) : Math.round(h).toLocaleString()} h`; };
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const dot = (color) => `<span class="dot" style="background:${esc(color || 'var(--muted)')}"></span>`;
-const sourceText = (s) => (!s ? 'Not linked yet' : s.type === 'calendar' ? `Calendar: ${s.name}` : `Colour: ${s.name}`);
+const sourceText = (s) => (s.type === 'calendar' ? `Calendar: ${s.name}` : `Colour: ${s.name}`);
+const linksHtml = (c) => (c.sources.length ? c.sources.map((s) => `<span class="src">${s.type === 'color' ? dot(s.hex) : ''}${esc(sourceText(s))}</span>`).join('') : 'Not linked yet');
 
 function renderCategories() {
   const el = $('#categories');
   if (!state.settings.connectedAt && !state.settings.syncedAt) { el.innerHTML = ''; return; }
-  const from = yearAgo(), anyLinked = state.categories.some((c) => c.source);
+  const from = yearAgo(), anyLinked = state.categories.some((c) => c.sources.length);
   el.innerHTML = `<div class="card"><h2>Categories</h2>
-    <p class="muted small">${anyLinked ? 'Totals are for the past 12 months.' : 'Tap a category to link it to a calendar or an event colour.'}</p>
+    <p class="muted small">${anyLinked ? 'Totals are for the past 12 months.' : 'Tap a category to link it to calendars or event colours.'}</p>
     ${state.categories.map((c) => {
     const list = state.entries.filter((e) => e.catId === c.id && e.date >= from);
-    return `<button class="cat" data-id="${esc(c.id)}">${dot(c.color)}<span class="cat-text"><strong>${esc(c.name)}</strong><span class="muted small">${c.source && c.source.type === 'color' ? dot(c.source.hex) : ''}${esc(sourceText(c.source))}</span></span>
-      <span class="cat-total">${c.source ? `<strong>${plural(list.length, 'day')}</strong><span class="muted small">${hours(list.reduce((n, e) => n + e.minutes, 0))}</span>` : '<span class="link-word">Link ›</span>'}</span></button>`;
+    return `<button class="cat" data-id="${esc(c.id)}">${dot(c.color)}<span class="cat-text"><strong>${esc(c.name)}</strong><span class="muted small">${linksHtml(c)}</span></span>
+      <span class="cat-total">${c.sources.length ? `<strong>${plural(list.length, 'day')}</strong><span class="muted small">${hours(list.reduce((n, e) => n + e.minutes, 0))}</span>` : '<span class="link-word">Link ›</span>'}</span></button>`;
   }).join('') || '<p class="muted">No categories yet.</p>'}
     <button class="link-btn" id="addCat">+ Add a category</button></div>`;
   el.querySelectorAll('.cat').forEach((b) => b.addEventListener('click', () => categoryForm(b.dataset.id)));
@@ -240,13 +248,16 @@ function renderCategories() {
 }
 
 // Everything a category can be linked to, as [value, colour, name, how many events, source].
-const valueOf = (s) => (!s ? '' : s.type === 'calendar' ? 'cal:' + s.id : 'col:' + s.hex);
+const valueOf = (s) => (s.type === 'calendar' ? 'cal:' + s.id : 'col:' + s.hex);
 function choices() {
-  const byCal = {}, byHex = {};
-  for (const e of read.events) { byCal[e.cal] = (byCal[e.cal] || 0) + 1; if (e.hex) byHex[e.hex] = (byHex[e.hex] || 0) + 1; }
+  const byCal = {}, byHex = {}, allDay = {};
+  for (const e of read.events) {
+    if (e.allDay) allDay[e.cal] = (allDay[e.cal] || 0) + 1;
+    byCal[e.cal] = (byCal[e.cal] || 0) + 1; if (e.hex) byHex[e.hex] = (byHex[e.hex] || 0) + 1; }
   const classic = Object.fromEntries(Object.values(Google.CLASSIC).map(([name, hex]) => [hex, name]));
   const colour = (hex) => { const name = read.names[hex] || classic[hex] || hex; return ['col:' + hex, hex, name, byHex[hex] || 0, { type: 'color', hex, name }]; };
   return {
+    allDay,
     calendars: read.calendars.map((c) => ['cal:' + c.id, c.color, c.name, byCal[c.id] || 0, { type: 'calendar', id: c.id, name: c.name }]),
     used: Object.keys(byHex).sort((a, b) => byHex[b] - byHex[a]).map(colour),
     other: Object.keys(classic).filter((h) => !byHex[h]).map(colour)
@@ -270,25 +281,28 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#she
 function categoryForm(id) {
   const ex = id ? state.categories.find((c) => c.id === id) : null;
   const unused = COLOURS.find((c) => !state.categories.some((x) => x.color === c)) || COLOURS[0];
-  const color = ex ? ex.color : unused, now = valueOf(ex && ex.source);
+  const color = ex ? ex.color : unused, now = new Map((ex ? ex.sources : []).map((s) => [valueOf(s), s]));
   const all = read ? choices() : null;
   const sources = new Map(all ? [...all.calendars, ...all.used, ...all.other].map((x) => [x[0], x[4]]) : []);
-  if (ex && ex.source && !sources.has(now)) sources.set(now, ex.source); // e.g. a calendar that's gone, or signed out
+  const missing = [...now].filter(([v]) => !sources.has(v)); // e.g. a calendar that's gone, or signed out
+  for (const [v, s] of missing) sources.set(v, s);
   const option = (value, hex, name, n) => {
-    const user = value && state.categories.find((c) => c !== ex && valueOf(c.source) === value);
-    return `<label class="pick${user ? ' taken' : ''}"><input type="radio" name="source" value="${esc(value)}" ${value === now ? 'checked' : ''} ${user ? 'disabled' : ''}>
-      ${value ? dot(hex) : ''}<span class="pick-name">${esc(name)}</span><span class="muted small">${user ? `used by ${esc(user.name)}` : n == null ? '' : plural(n, 'event')}</span></label>`;
+    const user = state.categories.find((c) => c !== ex && c.sources.some((s) => valueOf(s) === value));
+    // Runna leaves runs that were planned but not done as all-day events, so those are skipped unless you say otherwise.
+    const s = sources.get(value), skip = now.has(value) ? !!now.get(value).skipAllDay : /\brunna\b/i.test(name);
+    const n2 = all && s.type === 'calendar' ? all.allDay[s.id] || 0 : 0;
+    return `<label class="pick${user ? ' taken' : ''}"><input type="checkbox" name="source" value="${esc(value)}" ${now.has(value) ? 'checked' : ''} ${user ? 'disabled' : ''}>
+      ${dot(hex)}<span class="pick-name">${esc(name)}</span><span class="muted small">${user ? `used by ${esc(user.name)}` : n == null ? '' : plural(n, 'event')}</span></label>${s.type === 'calendar' && !user ? `<label class="pick sub"><input type="checkbox" data-skip="${esc(value)}" ${skip ? 'checked' : ''}><span class="pick-name">Skip all-day events${n2 ? ` (${n2.toLocaleString()})` : ''}</span></label>` : ''}`;
   };
   const group = (title, list) => (list.length ? `<div class="label-t">${title}</div>${list.map((x) => option(...x)).join('')}` : '');
-  const shown = all && [...all.calendars, ...all.used, ...all.other].some((x) => x[0] === now);
   openSheet(ex ? 'Edit category' : 'New category', `<form id="catForm">
     <label>Name<input id="cName" maxlength="30" autocomplete="off" value="${esc(ex ? ex.name : '')}"></label>
     <fieldset><legend>Colour in Rojak</legend><div class="swatches">${[...new Set([...COLOURS, color])].map((c, i) => `<label class="swatch"><input type="radio" name="color" value="${esc(c)}" aria-label="Colour ${i + 1}" ${c === color ? 'checked' : ''}><span style="background:${esc(c)}"></span></label>`).join('')}</div></fieldset>
     <fieldset><legend>Counts events from</legend>
-      ${option('', '', 'Nothing yet', null)}
-      ${now && !shown ? option(now, ex.source.hex, sourceText(ex.source), null) : ''}
-      ${all ? `${group('A calendar', all.calendars)}${group('A colour you\'ve used', all.used)}
-        <details ${all.other.some((x) => x[0] === now) ? 'open' : ''}><summary class="more">Other event colours</summary>${all.other.map((x) => option(...x)).join('')}</details>
+      <p class="muted small">Tick as many as you like. Time that overlaps is only counted once.</p>
+      ${missing.map(([v, s]) => option(v, s.hex, sourceText(s), null)).join('')}
+      ${all ? `${group('Calendars', all.calendars)}${group('Colours you\'ve used', all.used)}
+        <details ${all.other.some((x) => now.has(x[0])) ? 'open' : ''}><summary class="more">Other event colours</summary>${all.other.map((x) => option(...x)).join('')}</details>
         <p class="muted small">Numbers are for the past 12 months. If an event's colour is linked to one category and its calendar to another, the colour wins. Events you never coloured only count through their calendar.</p>`
     : '<p class="muted small">Reconnect Google Calendar to choose from your calendars and colours.</p>'}</fieldset>
     <p class="problem hidden" id="catProblem" role="alert"></p>
@@ -300,16 +314,28 @@ function categoryForm(id) {
     const say = (msg) => { $('#catProblem').textContent = msg; $('#catProblem').classList.remove('hidden'); };
     if (!name) return say('Give the category a name.');
     if (state.categories.some((c) => c !== ex && c.name.toLowerCase() === name.toLowerCase())) return say('You already have a category with that name.');
-    const picked = $('#catForm input[name=source]:checked').value;
+    const picked = [...document.querySelectorAll('#catForm input[name=source]:checked')].map((x) => {
+      const { skipAllDay, ...s } = sources.get(x.value);
+      const box = [...document.querySelectorAll('#catForm [data-skip]')].find((b) => b.dataset.skip === x.value);
+      return box && box.checked ? { ...s, skipAllDay: true } : s;
+    });
+    const changed = JSON.stringify(picked) !== JSON.stringify(ex ? ex.sources : []);
     const cat = ex || { id: uid(), date: today() };
-    Object.assign(cat, { name, color: $('#catForm input[name=color]:checked').value, source: sources.get(picked) || null });
+    Object.assign(cat, { name, color: $('#catForm input[name=color]:checked').value, sources: picked });
     if (!ex) state.categories.push(cat);
-    if (!cat.source) state.entries = state.entries.filter((x) => x.catId !== cat.id);
-    if (picked !== now) await recount(); else await save();
+    if (!picked.length) state.entries = state.entries.filter((x) => x.catId !== cat.id);
+    if (changed) await recount(); else await save();
     closeSheet();
     render();
-    toast('Saved');
+    toast(changed && picked.length && !read ? 'Saved. Reconnect to update the totals' : 'Saved');
   });
+  // The all-day choice only shows for calendars that are ticked.
+  const showSkips = () => document.querySelectorAll('#catForm [data-skip]').forEach((b) => {
+    const on = [...document.querySelectorAll('#catForm input[name=source]')].find((x) => x.value === b.dataset.skip).checked;
+    b.closest('label').classList.toggle('hidden', !on);
+  });
+  $('#catForm').addEventListener('change', showSkips);
+  showSkips();
   if (ex) $('#catDel').addEventListener('click', async () => {
     if (!confirm(`Delete “${ex.name}” and the days counted for it? Nothing in Google Calendar changes.`)) return;
     state.categories = state.categories.filter((c) => c !== ex);

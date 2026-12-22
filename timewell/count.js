@@ -2,6 +2,7 @@
 
    Rules:
    - An event belongs to one category: the one linked to its colour, otherwise the one linked to its calendar.
+   - A calendar can be linked without its all-day events (e.g. Runna, where those are planned runs, not done ones).
    - A day counts once for a category, however many events it has.
    - All-day events count each day they cover (up to today) and add no hours.
    - Timed events are split at midnight; each day's part counts once it's over.
@@ -15,8 +16,8 @@ const Count = (() => {
   const nextDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
 
   function categoryOf(ev, cats) {
-    return (ev.hex && cats.find((c) => c.source && c.source.type === 'color' && c.source.hex === ev.hex))
-      || cats.find((c) => c.source && c.source.type === 'calendar' && c.source.id === ev.cal) || null;
+    return (ev.hex && cats.find((c) => c.sources.some((s) => s.type === 'color' && s.hex === ev.hex)))
+      || cats.find((c) => c.sources.some((s) => s.type === 'calendar' && s.id === ev.cal && !(s.skipAllDay && ev.allDay))) || null;
   }
 
   // One entry per category per day: { id, date, catId, minutes }, from the day `from` (YYYY-MM-DD) until `now`.

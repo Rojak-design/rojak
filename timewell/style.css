@@ -59,6 +59,7 @@ a { color: var(--primary); }
 /* ---------- Categories ---------- */
 .cat { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cat-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.src { display: block; overflow: hidden; text-overflow: ellipsis; }
 .cat-text strong, .cat-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-text .dot { width: 9px; height: 9px; margin-right: 5px; }
 .cat-total { flex: none; text-align: right; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
@@ -76,6 +77,7 @@ fieldset .label-t { margin: 12px 0 2px; color: var(--muted); }
 .pick { flex-direction: row; align-items: center; gap: 10px; margin: 0; padding: 10px 0; font-size: 16px; font-weight: 400; cursor: pointer; min-height: 44px; }
 .pick input { width: 20px; height: 20px; flex: none; margin: 0; padding: 0; accent-color: var(--primary); }
 .pick-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick.sub { margin-left: 30px; font-size: 14px; }
 .pick.taken { opacity: .55; cursor: default; }
 summary.more { font-size: 14px; color: var(--primary); padding: 10px 0; }
 form .btn + .btn { margin-top: 10px; }
