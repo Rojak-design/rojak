@@ -1,5 +1,5 @@
 /* The dashboard: days (and hours) per category for a period, days per month for one category, and a month
-   calendar with a dot per category. It only reads `state` (see app.js); plain HTML charts, so it works offline.
+   calendar with a dot per category. It only reads `state` and `fitness` (see app.js); plain HTML charts, so it works offline.
    Categories marked "days only" never show hours. */
 'use strict';
 
@@ -7,6 +7,7 @@ const Dashboard = (() => {
   const p2 = (n) => String(n).padStart(2, '0');
   const PERIODS = { week: 'This week', month: 'This month', year: 'This year' };
   const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem('timewell:' + k); localStorage.setItem('timewell:' + k, v); } catch { /* not remembered */ } return null; };
+  let days = []; // every day counted, from all sources (days.js)
   let period = PERIODS[pref('period')] ? pref('period') : 'month';
   let trendId = pref('trend');
   let calMonth = ''; // 'YYYY-MM'
@@ -24,11 +25,10 @@ const Dashboard = (() => {
   }
   const total = (list) => ({ days: list.length, minutes: list.reduce((n, e) => n + e.minutes, 0) });
   const amount = (cat, t) => plural(t.days, 'day') + (!cat.daysOnly && t.minutes ? ` · ${hours(t.minutes)}` : '');
-  const shown = () => state.categories.filter((c) => c.sources.length || state.entries.some((e) => e.catId === c.id));
 
   function compareCard(cats) {
     const from = startOf(period), to = today();
-    const rows = cats.map((c) => ({ c, ...total(state.entries.filter((e) => e.catId === c.id && e.date >= from && e.date <= to)) }))
+    const rows = cats.map((c) => ({ c, ...total(days.filter((e) => e.catId === c.id && e.date >= from && e.date <= to)) }))
       .sort((a, b) => b.days - a.days || b.minutes - a.minutes);
     const max = Math.max(1, ...rows.map((r) => r.days));
     return `<section class="card"><h2>Days by category</h2>
@@ -41,10 +41,10 @@ const Dashboard = (() => {
     const cat = cats.find((c) => c.id === trendId) || cats[0];
     const now = today().slice(0, 7);
     const by = {};
-    for (const e of state.entries) if (e.catId === cat.id && e.date <= today()) (by[e.date.slice(0, 7)] = by[e.date.slice(0, 7)] || []).push(e);
+    for (const e of days) if (e.catId === cat.id && e.date <= today()) (by[e.date.slice(0, 7)] = by[e.date.slice(0, 7)] || []).push(e);
     const cols = Array.from({ length: 12 }, (_, i) => { const key = addMonths(now, i - 11); return { key, ...total(by[key] || []) }; });
     const max = Math.max(1, ...cols.map((c) => c.days));
-    const year = total(state.entries.filter((e) => e.catId === cat.id && e.date >= startOf('year') && e.date <= today()));
+    const year = total(days.filter((e) => e.catId === cat.id && e.date >= startOf('year') && e.date <= today()));
     const avg = cols.slice(0, 11).reduce((n, c) => n + c.days, 0) / 11;
     return `<section class="card"><h2>Days per month</h2>
       <div class="chips" role="group" aria-label="Category">${cats.map((c) => `<button type="button" class="chip${c === cat ? ' on' : ''}" data-trend="${esc(c.id)}" aria-pressed="${c === cat}">${dot(c.color)}${esc(c.name)}</button>`).join('')}</div>
@@ -58,13 +58,13 @@ const Dashboard = (() => {
 
   function calendarCard(cats) {
     const t = today(), now = t.slice(0, 7);
-    const first = state.entries.reduce((m, e) => (e.date < m ? e.date : m), t).slice(0, 7);
+    const first = days.reduce((m, e) => (e.date < m ? e.date : m), t).slice(0, 7);
     if (!calMonth || calMonth > now) calMonth = now;
     if (calMonth < first) calMonth = first;
     if (calDay.slice(0, 7) !== calMonth) calDay = calMonth === now ? t : '';
     const y = +calMonth.slice(0, 4), m = +calMonth.slice(5, 7);
     const blanks = (new Date(y, m - 1, 1).getDay() + 6) % 7, count = new Date(y, m, 0).getDate();
-    const on = (iso) => cats.map((c) => ({ c, e: state.entries.find((x) => x.date === iso && x.catId === c.id) })).filter((x) => x.e);
+    const on = (iso) => cats.map((c) => ({ c, e: days.find((x) => x.date === iso && x.catId === c.id) })).filter((x) => x.e);
     const long = (iso) => new Date(y, m - 1, +iso.slice(8)).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     let cells = '';
     for (let d = 1; d <= count; d++) {
@@ -75,12 +75,12 @@ const Dashboard = (() => {
     return `<section class="card"><div class="cal-head"><button type="button" class="arrow" data-move="-1" aria-label="Month before" ${calMonth <= first ? 'disabled' : ''}>‹</button>
       <h2>${esc(monthName(calMonth, { month: 'long', year: 'numeric' }))}</h2><button type="button" class="arrow" data-move="1" aria-label="Next month" ${calMonth >= now ? 'disabled' : ''}>›</button></div>
       <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="dow">${x}</span>`).join('')}${'<span></span>'.repeat(blanks)}${cells}</div>
-      <div class="day-detail" aria-live="polite">${detail ? `<strong>${esc(long(calDay))}</strong>${detail.length ? `<ul>${detail.map((x) => `<li>${dot(x.c.color)}<span>${esc(x.c.name)}</span>${!x.c.daysOnly && x.e.minutes ? `<span class="muted">${hours(x.e.minutes)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Nothing counted.</p>'}` : '<span class="muted small">Tap a day to see what counted.</span>'}</div>
+      <div class="day-detail" aria-live="polite">${detail ? `<strong>${esc(long(calDay))}</strong>${detail.length ? `<ul>${detail.map((x) => `<li>${dot(x.c.color)}<span>${esc(x.c.name)}</span>${!x.c.daysOnly && x.e.minutes ? `<span class="muted">${hours(x.e.minutes)}</span>` : ''}${x.e.fitness ? '<span class="muted small">· in Fitness</span>' : ''}${x.e.logs.map((l) => `<button type="button" class="mini-btn" data-unlog="${esc(l.id)}" aria-label="Remove the quick log for ${esc(x.c.name)}">Quick log ✕</button>`).join('')}</li>`).join('')}</ul>` : '<p class="muted small">Nothing counted.</p>'}` : '<span class="muted small">Tap a day to see what counted.</span>'}</div>
       <div class="legend">${cats.map((c) => `<span>${dot(c.color)}${esc(c.name)}</span>`).join('')}</div></section>`;
   }
 
   function render() {
-    const el = $('#dashboard'), cats = shown();
+    const el = $('#dashboard'), cats = TimeWell.active(state, days = TimeWell.days(state, fitness));
     el.innerHTML = cats.length ? compareCard(cats) + trendCard(cats) + calendarCard(cats) : '';
   }
 
@@ -100,10 +100,14 @@ const Dashboard = (() => {
       else if (d.trend) { trendId = d.trend; pref('trend', trendId); redraw(`[data-trend="${CSS.escape(trendId)}"]`); }
       else if (d.move) { calMonth = addMonths(calMonth, +d.move); redraw(`[data-move="${d.move}"]`); }
       else if (d.day) { calDay = d.day; redraw(`[data-day="${calDay}"]`); }
+      else if (d.unlog) QuickLog.remove(d.unlog);
       else if (d.tip) tip(b);
     });
     el.addEventListener('pointerover', (e) => { const b = e.pointerType === 'mouse' && e.target.closest('.vbar'); if (b) tip(b); });
   }
 
-  return { render, start };
+  // Opens the calendar on a day, e.g. one just logged.
+  function showDay(iso) { calMonth = iso.slice(0, 7); calDay = iso; render(); }
+
+  return { render, start, showDay };
 })();

@@ -580,6 +580,39 @@ const HABIT_RULES = [
     format: (v) => `${v} book${v === 1 ? '' : 's'}`,
     progress: (v, target) => `${v} of ${target} book${target === 1 ? '' : 's'} finished`,
     defaultName: (opts, target, period) => `Finish at least ${target} book${target === 1 ? '' : 's'} a ${period}`
+  },
+
+  /* ----- Time Well Spent: days in chosen categories (counted by timewell/days.js) ----- */
+  {
+    id: 'timewell.days',
+    module: 'timewell', moduleName: 'Time Well Spent', icon: '🗓️',
+    label: 'Days in chosen categories (e.g. family days)',
+    periods: ['month', 'week'],
+    defaultTarget: { week: 1, month: 4 },
+    cats: (src) => (src.timewell && src.timewell.categories) || [],
+    unavailable(src) { return this.cats(src).length ? '' : 'Open Time Well Spent once to set up its categories.'; },
+    targetLabel: () => 'days',
+    optionsHtml(src, opts) {
+      const cats = this.cats(src), on = new Set((opts && opts.cats) || cats.slice(0, 1).map((c) => c.id));
+      return `<div class="label-t">Which categories count</div>
+        ${R_chips('cat', cats.map((c) => ({ id: c.id, label: c.name })), on)}
+        <span class="hint">A day with any of these counts once. New calendar events count after you open Time Well Spent and it syncs.</span>`;
+    },
+    readOptions(root) {
+      const cats = R_checks(root, 'cat');
+      return cats.length ? { cats } : 'Pick at least one category';
+    },
+    measure(src, opts, from, to) {
+      if (!src.timewell) return { value: 0, days: [] };
+      const cats = new Set(opts.cats || []);
+      return dayCount(TimeWell.days(TimeWell.prepare(src.timewell), src.fitness).filter((d) => cats.has(d.catId) && d.date >= from && d.date <= to).map((d) => d.date));
+    },
+    format: (v) => `${v} day${v === 1 ? '' : 's'}`,
+    progress: (v, target) => `${v} of ${target} day${target === 1 ? '' : 's'}`,
+    defaultName(opts, target, period, src) {
+      const names = this.cats(src).filter((c) => opts.cats.includes(c.id)).map((c) => c.name);
+      return `At least ${target} ${names.join(' / ')} day${target === 1 ? '' : 's'} a ${period}`;
+    }
   }
 ];
   const ruleById = (id) => HABIT_RULES.find((r) => r.id === id);

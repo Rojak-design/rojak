@@ -129,6 +129,23 @@ function renderFitness(f) {
       <div class="sub">${r ? esc(dayLabel(r.date)) : 'None yet'}</div></div>`;
 }
 
+/* ----- Time Well Spent: this month's days per category, worked out by the module's own timewell/days.js ----- */
+function renderTimeWell(data, fitness) {
+  const el = $('#timewellSummary');
+  const list = data ? TimeWell.days(TimeWell.prepare(data), fitness) : [];
+  const cats = data ? TimeWell.active(data, list) : [];
+  if (!cats.length) {
+    el.innerHTML = '<div class="muted small">Tap to count the days you spend on what matters, from your Google Calendar.</div>';
+    return;
+  }
+  const month = today().slice(0, 7);
+  const rows = cats.map((c) => ({ c, n: list.filter((d) => d.catId === c.id && d.date.startsWith(month)).length })).sort((a, b) => b.n - a.n);
+  const at = data.settings.syncedAt;
+  el.innerHTML = `<div class="muted small">Days this month</div>
+    <div class="tw-list">${rows.map((r) => `<div><i style="background:${esc(r.c.color)}"></i><span>${esc(r.c.name)}</span><strong>${r.n}</strong></div>`).join('')}</div>
+    ${at ? `<div class="muted small">Calendar synced ${esc(dayLabel(isoDay(new Date(at))).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase()))}</div>` : ''}`;
+}
+
 /* ----- Habits summary: worked out by the Habits module's own engine (habits/engine.js) ----- */
 function renderHabits(h, sources) {
   const el = $('#habitsSummary');
@@ -258,11 +275,16 @@ async function refresh() {
       console.error(err);
       $('#booksSummary').innerHTML = '<div class="small">Tap to open Books.</div>';
     }
+    let timewell = null;
+    try { timewell = await Rojak.load('timewell'); renderTimeWell(timewell, fitness); } catch (err) {
+      console.error(err);
+      $('#timewellSummary').innerHTML = '<div class="muted small">Tap to open Time Well Spent.</div>';
+    }
     try {
       const habits = await Rojak.load('habits');
       Water.setHabits(habits); // the bottles also celebrate when a Water habit's target is reached
-      renderHabits(habits, { money, fitness, water, books });
-      lastHabits = [habits, { money, fitness, water, books }];
+      renderHabits(habits, { money, fitness, water, books, timewell });
+      lastHabits = [habits, { money, fitness, water, books, timewell }];
     } catch (err) {
       console.error(err);
       $('#habitsSummary').innerHTML = '<div class="muted small" style="grid-column:1/-1">Tap to open Habits.</div>';
@@ -273,6 +295,7 @@ async function refresh() {
     $('#moneySummary').innerHTML = `<div class="muted small">Could not open storage on this browser.</div>`;
     $('#fitnessSummary').innerHTML = '';
     $('#booksSummary').innerHTML = '';
+    $('#timewellSummary').innerHTML = '';
     $('#habitsSummary').innerHTML = '';
   }
 }

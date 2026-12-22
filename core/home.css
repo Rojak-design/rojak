@@ -122,6 +122,11 @@ main { padding: 0 16px; max-width: 640px; margin: 0 auto; }
 .module-card.timewell { --accent: #1d4ed8; }
 @media (prefers-color-scheme: dark) { .module-card.timewell { --accent: #8fb1ff; } }
 .module-card.timewell .open { color: var(--accent); }
+.tw-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 8px 0; }
+.tw-list > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tw-list i { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+.tw-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-list strong { font-variant-numeric: tabular-nums; }
 .module-card.habits { --accent: #6d28d9; --accent-soft: #ede7fb; --risk: #b91c1c; }
 @media (prefers-color-scheme: dark) { .module-card.habits { --accent: #a78bfa; --accent-soft: #2c2142; --risk: #f87171; } }
 .module-card.habits .open { color: var(--accent); }
