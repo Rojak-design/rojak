@@ -64,7 +64,8 @@ const Rojak = (() => {
   const MODULES = {
     money: { name: 'Money', key: 'state', collections: ['accounts', 'transactions', 'reconciliations', 'recurring', 'projects', 'trips'] },
     fitness: { name: 'Fitness' },
-    bookcovers: { name: 'Book covers' }
+    bookcovers: { name: 'Book covers' },
+    timewell: { name: 'Time Well Spent' }
   };
   const keyOf = (id) => (MODULES[id] && MODULES[id].key) || 'mod:' + id;
   const nameOf = (id) => (MODULES[id] && MODULES[id].name) || id.charAt(0).toUpperCase() + id.slice(1);
