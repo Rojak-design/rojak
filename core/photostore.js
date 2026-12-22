@@ -145,7 +145,8 @@ const Photos = (() => {
     for (const file of files) {
       i++;
       if (onProgress) onProgress(i, files.length);
-      if (file.type && !file.type.startsWith('image/')) continue;
+      // Pictures only (some phones label photos as plain files: go by the name then).
+      if (file.type && !file.type.startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name || '')) continue;
       try {
         const when = await takenDate(file, pickedAt);
         const img = await decode(file);

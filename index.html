@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Rojak">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- When app files change, bump ?v= here, in money/index.html, fitness/index.html, habits/index.html and the version in sw.js (keep them all the same). -->
-  <link rel="stylesheet" href="core/home.css?v=127">
+  <link rel="stylesheet" href="core/home.css?v=128">
 </head>
 <body>
   <!-- She and the cat peek over the top edge of the first card (the water bottles); the header's bottom is that edge. -->
@@ -88,6 +88,9 @@
       <button type="button" class="mem-add hidden" id="memAdd" aria-label="Add photos">+</button>
       <input type="file" id="memFiles" accept="image/*" multiple hidden>
       <input type="file" id="memCamera" accept="image/*" capture="environment" hidden>
+      <!-- "Choose from Files": also accepting non-photo files makes Android open its Files browser instead of the photo
+           picker, so files keep their real names (e.g. IMG_20261220_222550_491.jpg) and the date in them. -->
+      <input type="file" id="memDocs" accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,application/octet-stream" multiple hidden>
     </section>
 
     <!-- Backup and restore for the whole app: one file with every module (screenshots are never included) -->
@@ -146,16 +149,16 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="core/store.js?v=127"></script>
-  <script src="core/avatar.js?v=127"></script>
-  <script src="core/weather.js?v=127"></script>
-  <script src="core/water.js?v=127"></script>
-  <script src="core/cat.js?v=127"></script>
-  <script src="timewell/days.js?v=127"></script>
-  <script src="habits/rules.js?v=127"></script>
-  <script src="habits/engine.js?v=127"></script>
-  <script src="core/photostore.js?v=127"></script>
-  <script src="core/memories.js?v=127"></script>
-  <script src="core/home.js?v=127"></script>
+  <script src="core/store.js?v=128"></script>
+  <script src="core/avatar.js?v=128"></script>
+  <script src="core/weather.js?v=128"></script>
+  <script src="core/water.js?v=128"></script>
+  <script src="core/cat.js?v=128"></script>
+  <script src="timewell/days.js?v=128"></script>
+  <script src="habits/rules.js?v=128"></script>
+  <script src="habits/engine.js?v=128"></script>
+  <script src="core/photostore.js?v=128"></script>
+  <script src="core/memories.js?v=128"></script>
+  <script src="core/home.js?v=128"></script>
 </body>
 </html>
