@@ -9,6 +9,8 @@ const Dashboard = (() => {
   const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem('timewell:' + k); localStorage.setItem('timewell:' + k, v); } catch { /* not remembered */ } return null; };
   let days = []; // every day counted, from all sources (days.js)
   let period = PERIODS[pref('period')] ? pref('period') : 'month';
+  let view = pref('view') === 'bars' ? 'bars' : 'donut';
+  let picked = ''; // the slice tapped
   let trendId = pref('trend');
   let calMonth = ''; // 'YYYY-MM'
   let calDay = '';
@@ -26,15 +28,30 @@ const Dashboard = (() => {
   const total = (list) => ({ days: list.length, minutes: list.reduce((n, e) => n + e.minutes, 0) });
   const amount = (cat, t) => plural(t.days, 'day') + (!cat.daysOnly && t.minutes ? ` · ${hours(t.minutes)}` : '');
 
+  function donutView() {
+    const s = TimeWell.split(state, days, startOf(period), today());
+    const sel = s.rows.find((r) => r.c.id === picked);
+    if (!sel) picked = '';
+    const note = s.out.map((c) => { const o = typeof c.noDonut === 'boolean' ? null : TimeWell.insideOf(c, state.categories); return `${c.name} (${amount(c, total(days.filter((d) => d.catId === c.id && d.date >= startOf(period))))}) is left out${o ? `: it's already in ${o.name}` : ''}.`; }).join(' ');
+    return `<div class="donut-row${sel ? ' has-pick' : ''}">${TimeWell.donut(s).replace(`data-slice="${esc(picked)}"`, `data-slice="${esc(picked)}" data-on="1"`)}
+      <div class="donut-list">${s.rows.map((r) => `<button type="button" data-pick="${esc(r.c.id)}" class="${r === sel ? 'on' : ''}" aria-pressed="${r === sel}">${dot(r.c.color)}<span>${esc(r.c.name)}</span><strong>${r.pct}%</strong></button>`).join('') || '<p class="muted small">Nothing counted yet.</p>'}</div></div>
+      <p class="donut-tip small" aria-live="polite">${sel ? `<strong>${esc(sel.c.name)}</strong>: ${amount(sel.c, sel)}` : s.rows.length ? `<span class="muted">Tap a slice for its days. A day with two categories counts for both.</span>` : ''}</p>
+      ${note ? `<p class="muted small">${esc(note)}</p>` : ''}`;
+  }
+
   function compareCard(cats) {
+    return `<section class="card"><div class="card-head"><h2>Days by category</h2><div class="switch" role="group" aria-label="Chart">${[['bars', 'Bars'], ['donut', 'Donut']].map(([k, t]) => `<button type="button" data-view="${k}" class="${k === view ? 'on' : ''}" aria-pressed="${k === view}">${t}</button>`).join('')}</div></div>
+      <div class="seg" role="group" aria-label="Period">${Object.entries(PERIODS).map(([k, t]) => `<button type="button" data-period="${k}" class="${k === period ? 'on' : ''}" aria-pressed="${k === period}">${t}</button>`).join('')}</div>
+      ${view === 'donut' ? donutView() : barsView(cats)}</section>`;
+  }
+
+  function barsView(cats) {
     const from = startOf(period), to = today();
     const rows = cats.map((c) => ({ c, ...total(days.filter((e) => e.catId === c.id && e.date >= from && e.date <= to)) }))
       .sort((a, b) => b.days - a.days || b.minutes - a.minutes);
     const max = Math.max(1, ...rows.map((r) => r.days));
-    return `<section class="card"><h2>Days by category</h2>
-      <div class="seg" role="group" aria-label="Period">${Object.entries(PERIODS).map(([k, t]) => `<button type="button" data-period="${k}" class="${k === period ? 'on' : ''}" aria-pressed="${k === period}">${t}</button>`).join('')}</div>
-      <div class="hbars">${rows.map((r) => `<div class="hbar"><div class="hbar-top"><span>${esc(r.c.name)}</span><span class="hbar-value"><strong>${plural(r.days, 'day')}</strong>${!r.c.daysOnly && r.minutes ? `<span class="muted"> · ${hours(r.minutes)}</span>` : ''}</span></div>
-        <div class="hbar-track"><div style="width:${(r.days / max) * 100}%;background:${esc(r.c.color)}"></div></div></div>`).join('')}</div></section>`;
+    return `<div class="hbars">${rows.map((r) => `<div class="hbar"><div class="hbar-top"><span>${esc(r.c.name)}</span><span class="hbar-value"><strong>${plural(r.days, 'day')}</strong>${!r.c.daysOnly && r.minutes ? `<span class="muted"> · ${hours(r.minutes)}</span>` : ''}</span></div>
+        <div class="hbar-track"><div style="width:${(r.days / max) * 100}%;background:${esc(r.c.color)}"></div></div></div>`).join('')}</div>`;
   }
 
   function trendCard(cats) {
@@ -92,11 +109,16 @@ const Dashboard = (() => {
     };
     // After redrawing, the button that was pressed keeps the keyboard focus.
     const redraw = (sel) => { render(); const b = el.querySelector(sel); if (b) b.focus({ preventScroll: true }); };
+    const pick = (id) => { picked = picked === id ? '' : id; redraw(`[data-pick="${CSS.escape(id)}"]`); };
     el.addEventListener('click', (e) => {
+      const slice = e.target.closest('[data-slice]');
+      if (slice) return pick(slice.dataset.slice);
       const b = e.target.closest('button');
       if (!b) return;
       const d = b.dataset;
       if (d.period) { period = d.period; pref('period', period); redraw(`[data-period="${period}"]`); }
+      else if (d.view) { view = d.view; pref('view', view); redraw(`[data-view="${view}"]`); }
+      else if (d.pick) pick(d.pick);
       else if (d.trend) { trendId = d.trend; pref('trend', trendId); redraw(`[data-trend="${CSS.escape(trendId)}"]`); }
       else if (d.move) { calMonth = addMonths(calMonth, +d.move); redraw(`[data-move="${d.move}"]`); }
       else if (d.day) { calDay = d.day; redraw(`[data-day="${calDay}"]`); }
