@@ -368,3 +368,4 @@ a.btn { text-decoration: none; box-sizing: border-box; }
 .acc-filter { margin: 0 0 12px; }
 .acc-filter .chip { font-weight: 600; }
 .acc-filter .chip.on { background: var(--primary-soft); color: var(--primary); }
+.due-name { color: var(--text); font-weight: 400; font-size: inherit; }

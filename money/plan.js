@@ -532,17 +532,18 @@ function dueCardHtml() {
     <div class="due-head"><strong>🔔 To log · ${due.length} recurring payment${due.length > 1 ? 's' : ''} due</strong>
       ${due.length > 1 ? '<button type="button" class="link-btn small" data-dueskipall>Skip all</button>' : ''}</div>
     ${due.map((x) => `<div class="due-row">
-      <div class="left"><div>${esc(x.r.name)}</div><div class="muted small">${niceDate(x.d)}${accountById(x.r.accountId) && x.r.type !== 'transfer'
+      <div class="left"><button type="button" class="link-btn due-name" data-duerec="${x.r.id}" aria-label="Open ${esc(x.r.name)} to edit or delete it">${esc(x.r.name)}${x.r.type === 'transfer' ? '' : ` <span class="muted small">· ${esc(x.r.category)}</span>`} ›</button><div class="muted small">${niceDate(x.d)}${accountById(x.r.accountId) && x.r.type !== 'transfer'
         ? ` · ${isCard(x.r.accountId) ? '💳 ' : ''}${esc(accountName(x.r.accountId))}` : ''} · ${sign(x)}</div></div>
       <button type="button" class="mini-btn" data-duelog="${x.key}">Log</button>
       <button type="button" class="link-btn small" data-dueskip="${x.key}" aria-label="Skip — not logging this one">Skip</button>
     </div>`).join('')}
-    <p class="muted small" style="margin:6px 0 0">Skip one you don't need to log (e.g. it was cancelled this time).</p>
+    <p class="muted small" style="margin:6px 0 0">Skip one you don't need to log (e.g. it was cancelled this time). Tap a name to edit or delete that recurring payment.</p>
   </div>`;
 }
 function bindDueCard(el) {
   const find = (key) => dueToLog().find((x) => x.key === key);
   el.querySelectorAll('[data-duelog]').forEach((b) => b.addEventListener('click', () => { const [rid, d] = b.dataset.duelog.split('|'); logDue(rid, d); }));
+  el.querySelectorAll('[data-duerec]').forEach((b) => b.addEventListener('click', () => recurringSheet(b.dataset.duerec)));
   el.querySelectorAll('[data-dueskip]').forEach((b) => b.addEventListener('click', () => { const x = find(b.dataset.dueskip); if (x) skipDue([x]); }));
   el.querySelectorAll('[data-dueskipall]').forEach((b) => b.addEventListener('click', () => {
     if (confirm('Skip all of these? They won\'t be logged or reminded about again.')) skipDue(dueToLog());
