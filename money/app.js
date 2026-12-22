@@ -1418,6 +1418,8 @@ function dateIn(text) {
   return isoOf(y, mo, d);
 }
 // OCR often misreads "SGD" right after an amount ("28.05SGD" → "28.055s06D", "14.06 scp"): put it back.
+// The date text itself, to take it out of a name.
+const DATE_TEXT = /\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20\d{2}|\d{2})\b|\b\d{1,2}\s+[A-Za-z]{3}[a-z]*,?\s+20\d{2}\b/g;
 const fixCurrency = (t) => t.replace(/(\d[.,]\d{2})\s*5?\s*s[g6c0]{1,2}[dop0]\b/gi, '$1 SGD');
 function findSpendCandidates(lines) {
   lines = lines.map((l) => ({ ...l, text: fixCurrency(l.text) }));
@@ -1441,15 +1443,30 @@ function findSpendCandidates(lines) {
       const label = l.text.replace(m[0], '').replace(/[^\w\s&()'.-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
       // In a list of transactions (card, wallet or bank app), the name on the amount's row is the vendor, it can
       // wrap onto the next line ("SWEET CHEEKS" / "HOLLAND"), and the date is on a line just under it.
-      const name = l.text.replace(m[0], '').replace(/[^\w\s&()'.,/-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+      let name = l.text.replace(m[0], '').replace(/[^\w\s&()'.,/-]/g, ' ').replace(/\s+/g, ' ').trim();
+      // An order list (e.g. FairPrice Scan & Go): the date and order number are on the amount's row
+      // ("18 Dec 2026 ORD290331176 $21.90") and the shop is on a line under it.
+      let date = dateIn(name);
+      if (date) name = name.replace(DATE_TEXT, ' ').replace(/\b[A-Z#]*\d{5,}\b/g, ' ').replace(/\d{1,2}:\d{2}(:\d{2})?\s*(am|pm)?/gi, ' ').replace(/\s+/g, ' ').trim();
+      name = name.slice(0, 40);
       let vendor = /[a-z]{3,}/i.test(name) && !GENERIC_LABEL.test(name) ? name : '';
+      if (date && !vendor) {
+        const below = [];
+        for (let k = i + 1; k <= i + 3 && k < lines.length; k++) {
+          if (re.test(lines[k].text)) { re.lastIndex = 0; break; }
+          re.lastIndex = 0;
+          const t = lines[k].text.replace(/^[^A-Za-z]+/, '').trim();
+          if (/[a-z]{3,}/i.test(t) && !GENERIC_LABEL.test(t) && !dateIn(t) && !/verified|completed|successful|success|delivered|cancel|refund|pending|view|details/i.test(t)) below.push(t);
+        }
+        // The longest line is usually the shop ("FairPrice Finest, Waterway Point" rather than "Scan & Go").
+        if (below.length) vendor = below.sort((a, b) => b.length - a.length)[0].slice(0, 40);
+      }
       if (!vendor && i > 0) {
         // A payment notification: the shop is the title above ("FAIRPRICE GROUP HA… 20:22").
         const above = prevText.replace(/\s*\d{1,2}:\d{2}\s*$/, '').replace(/[.…]+$/, '').replace(/^[^A-Za-z]+/, '').trim();
         if (!/\d[.,]\d{2}/.test(prevText) && /^[A-Za-z][A-Za-z0-9&'.,\/ -]{2,39}$/.test(above) && !GENERIC_LABEL.test(above) && !dateIn(prevText)) vendor = above;
       }
-      let date = '';
-      for (let k = i + 1; k <= i + 3 && k < lines.length; k++) {
+      for (let k = i + 1; !date && k <= i + 3 && k < lines.length; k++) {
         const nt = lines[k].text;
         if (re.test(nt)) { re.lastIndex = 0; break; } // the next row
         re.lastIndex = 0;
