@@ -154,9 +154,9 @@ function findDate(text) {
 }
 
 /* ---------- Garmin Connect: All Activities list ---------- */
-// The line under an activity's name: "11 Nov @ 19:19", "9 Nov 2025 @ 18:40", "Today @ 07:05" (the @ is sometimes
+// The line under an activity's name: "11 Nov @ 19:19" (the space can be lost: "25Dec"), "9 Nov 2025 @ 18:40", "Today @ 07:05" (the @ is sometimes
 // read as ® or ©).
-const WHEN = /^(?:(\d{1,2})\s+([A-Za-z]{3,5})\.?(?:\s+(\d{4}))?|(today|yesterday))\s*[@®©Q]?\s*(\d{1,2})[:.](\d{2})\b/i;
+const WHEN = /^(?:(\d{1,2})\s*([A-Za-z]{3,5})\.?(?:\s+(\d{4}))?|(today|yesterday))\s*[@®©Q]?\s*(\d{1,2})[:.](\d{2})\b/i;
 // Each activity: { date, time, name }. The name is the line above its date. Only the words lined up with the date
 // are kept: the activity's icon to their left is often read as letters ("ES Weightlifting"), and the duration or
 // distance is at the right ("44:34", "8.00 km").
@@ -172,11 +172,17 @@ function parseActivityList(shot) {
     if (!date) continue;
     const colX = ws[k].x0, h = L[i].y1 - L[i].y0;
     // The nearest line above with words in the date's column.
+    // A long name wraps onto two lines ("Singapore - Hypr Speed" / "W2"): the line just above in the column is joined on.
     let name = '';
+    const inCol = (l) => cleanLine(l.words.filter((w) => w.x0 >= colX - h && w.x0 < shot.W * 0.72).map((w) => w.text).join(' '))
+      .replace(/\s+[\d:.,]+\s*(km|mi|m|kcal)?\s*$/i, '').replace(/^[a-z](?=[A-Z])/, '').trim();
     for (let j = i - 1; j >= 0 && L[i].y0 - L[j].y1 < h * 4; j--) {
-      const words = L[j].words.filter((w) => w.x0 >= colX - h && w.x0 < shot.W * 0.72).map((w) => w.text);
-      name = cleanLine(words.join(' ')).replace(/\s+[\d:.,]+\s*(km|mi|m|kcal)?\s*$/i, '').trim();
-      if (/[A-Za-z]{2,}/.test(name)) break;
+      name = inCol(L[j]);
+      if (!/[A-Za-z]{2,}/.test(name)) continue;
+      const up = L[j - 1];
+      if (up && L[j].y0 - up.y0 < h * 1.6 && !WHEN.test(up.text) && /[A-Za-z]{2,}/.test(inCol(up))) name = inCol(up) + ' ' + name;
+      for (let k = j + 1; k < i; k++) { const t = inCol(L[k]); if (/[A-Za-z]/.test(t)) name += ' ' + t; }
+      break;
     }
     if (!/[A-Za-z]{2,}/.test(name) || WHEN.test(name) || /\bactivities\b|^search$/i.test(name)) continue;
     out.push({ date, time: `${pad(+m[5])}:${m[6]}`, name });
